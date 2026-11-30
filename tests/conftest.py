@@ -121,6 +121,7 @@ class FakeGalaxy(ThreadingHTTPServer):
     Per poll (the last entry repeats): `invocation_states` gives the invocation
     state, and `job_states` the job summary, as one state or {state: count}.
     `dataset_states` and `collection_states` override the `ok` of an ID.
+    A cancel (DELETE of the invocation) sets `cancelled`.
     """
 
     def __init__(self):
@@ -141,6 +142,7 @@ class FakeGalaxy(ThreadingHTTPServer):
         self.history_payload: dict = {}
         self.on_invoke = None
         self.work_lists: list[dict] = []
+        self.cancelled = False
 
     @property
     def url(self) -> str:
@@ -182,6 +184,13 @@ class _FakeGalaxyHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self._get(self._path())
+
+    def do_DELETE(self):
+        if self._path() == "/api/invocations/inv-1":
+            self.server.cancelled = True
+            self._send(200, {"id": "inv-1", "state": "cancelling"})
+        else:
+            self._send(404, {"err_msg": "unknown"})
 
     def _get(self, path: str):
         server = self.server
@@ -296,12 +305,14 @@ def fake_galaxy():
 
 class FakeNomad(ThreadingHTTPServer):
     """Local HTTP server answering NOMAD's upload endpoints (API v1):
-    `GET`/`POST /uploads`, `GET /uploads/{id}` and `GET`/`PUT /uploads/{id}/raw/...`.
+    `GET`/`POST /uploads`, `GET /uploads/{id}`, `GET`/`PUT /uploads/{id}/raw/...`
+    and `POST /uploads/{id}/action/publish`.
 
     `projects` maps upload IDs to {"upload_name", "published", "content",
     "files"}; zips sent with POST or PUT are extracted into "files".
     `post_status` answers every upload POST with that HTTP status instead;
     `busy_polls` is how many `GET /uploads/{id}` still report processing.
+    `publish_refused` maps upload IDs to the `detail` of a refused publish (400).
 
     `POST /entries/query` searches `entries` (dicts with `external_id`,
     `references`, `upload_id`, `published`) by `references:any`, with
@@ -315,6 +326,7 @@ class FakeNomad(ThreadingHTTPServer):
         self.entry_queries: list[dict] = []
         self.post_status: int | None = None
         self.busy_polls = 0
+        self.publish_refused: dict[str, str] = {}
         self.requests: list[tuple[str, str, dict]] = []  # method, path, query
         self.auth_headers: list[str | None] = []
 
@@ -358,8 +370,12 @@ class _FakeNomadHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         query = self._request()
         content = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if urlparse(self.path).path.endswith("/entries/query"):
+        path = urlparse(self.path).path
+        if path.endswith("/entries/query"):
             self._query_entries(json.loads(content))
+            return
+        if path.endswith("/action/publish"):
+            self._publish(path.split("/")[4])
             return
         if self.server.post_status:
             self._send(self.server.post_status, {"detail": "refused"})
@@ -381,6 +397,19 @@ class _FakeNomadHandler(BaseHTTPRequestHandler):
         folder = "/".join(p for p in parts[2:] if p)
         self._store(parts[0], folder, query.get("file_name"), content)
         self._send(200, {"upload_id": parts[0], "data": {}})
+
+    def _publish(self, upload_id):
+        """Publish like NOMAD: once only, and refused for `publish_refused`."""
+        project = self.server.projects.get(upload_id)
+        if project is None:
+            self._send(404, {"detail": "unknown upload"})
+        elif upload_id in self.server.publish_refused:
+            self._send(400, {"detail": self.server.publish_refused[upload_id]})
+        elif project["published"]:
+            self._send(400, {"detail": "Upload already published."})
+        else:
+            project["published"] = True
+            self._send(200, {"upload_id": upload_id, "data": {}})
 
     def _store(self, upload_id, folder, name, content):
         """Keep a sent file; a zip is extracted, as NOMAD does."""

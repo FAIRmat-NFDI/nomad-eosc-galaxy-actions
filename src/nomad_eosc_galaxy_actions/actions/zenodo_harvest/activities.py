@@ -67,6 +67,8 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     PrepareBatchResult,
     PrepareRunInput,
     PrepareRunResult,
+    PublishProjectsInput,
+    PublishProjectsResult,
     RunGalaxyInput,
     RunGalaxyResult,
     SearchZenodoInput,
@@ -463,9 +465,7 @@ def build_work_list(data: BuildWorkListInput) -> BuildWorkListResult:
         zenodo_client.ZenodoRecord.model_validate(record)
         for record in search_result["candidates"]
     ]
-    in_projects = _in_projects(
-        harvest_config, data.user_id, data.allow_duplicate_projects
-    )
+    in_projects = _in_projects(harvest_config, data.user_id, data.allow_duplicate_files)
     _pull_state(harvest_config, data.user_id)
     synced = _sync_from_nomad(harvest_config, data.user_id, candidates)
     if any(synced.values()) and not data.dry_run:
@@ -540,9 +540,7 @@ def prepare_batch(data: PrepareBatchInput) -> PrepareBatchResult:
     harvest_config = _harvest_config()
     run_dir = Path(data.run_dir)
     content = json.loads((run_dir / WORK_LIST_FILE).read_text(encoding="utf-8"))
-    in_projects = _in_projects(
-        harvest_config, data.user_id, data.allow_duplicate_projects
-    )
+    in_projects = _in_projects(harvest_config, data.user_id, data.allow_duplicate_files)
     _pull_state(harvest_config, data.user_id)
     with StateStore(_state_path(harvest_config, data.user_id)) as store:
         batch = work_list.batch_work_list(
@@ -608,6 +606,16 @@ def poll_galaxy(data: PollGalaxyInput) -> PollGalaxyResult:
         galaxy_url=_harvest_config(data).galaxy_url,
     )
     return PollGalaxyResult(**result)
+
+
+@activity.defn
+def cancel_galaxy(data: PollGalaxyInput) -> None:
+    """Cancel a stuck invocation, so its paused jobs stop."""
+    galaxy_client.cancel_invocation(
+        api_key=_galaxy_key(data),
+        invocation_id=data.invocation_id,
+        galaxy_url=_harvest_config(data).galaxy_url,
+    )
 
 
 @activity.defn
@@ -839,6 +847,23 @@ def merge_state(data: MergeStateInput) -> MergeSummary:
         ) from error
     activity.logger.info("State merged: %s", summary)
     return summary
+
+
+@activity.defn
+def publish_projects(data: PublishProjectsInput) -> PublishProjectsResult:
+    """Publish the batch's projects (run with `publish` on). Cannot be undone.
+
+    A project NOMAD refuses (e.g. failed processing) stays private and is
+    reported; it does not fail the run.
+    """
+    projects = _projects(_harvest_config(data), data.user_id)
+    published, failed = nomad_projects.publish_projects(projects, data.upload_ids)
+    for upload_id, reason in failed.items():
+        activity.logger.warning("Project %s not published: %s", upload_id, reason)
+    activity.logger.info(
+        "NOMAD projects: %d published, %d not published", len(published), len(failed)
+    )
+    return PublishProjectsResult(published=published, failed=failed)
 
 
 @activity.defn

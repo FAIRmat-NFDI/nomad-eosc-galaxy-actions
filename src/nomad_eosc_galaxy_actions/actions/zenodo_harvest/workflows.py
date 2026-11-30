@@ -16,6 +16,7 @@ from temporalio.exceptions import ActivityError, ApplicationError, CancelledErro
 with workflow.unsafe.imports_passed_through():
     from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
         build_work_list,
+        cancel_galaxy,
         create_projects,
         email_report,
         fetch_manifest,
@@ -25,6 +26,7 @@ with workflow.unsafe.imports_passed_through():
         poll_galaxy,
         prepare_batch,
         prepare_run,
+        publish_projects,
         run_galaxy,
         search_zenodo,
         write_report,
@@ -42,6 +44,7 @@ with workflow.unsafe.imports_passed_through():
         PollGalaxyInput,
         PrepareBatchInput,
         PrepareRunInput,
+        PublishProjectsInput,
         RunGalaxyInput,
         SearchZenodoInput,
         WriteReportInput,
@@ -51,6 +54,9 @@ with workflow.unsafe.imports_passed_through():
 # Galaxy may need hours for large archives; check once a minute for a day.
 GALAXY_POLL_INTERVAL = timedelta(minutes=1)
 GALAXY_MAX_POLLS = 24 * 60
+# Polls in a row with paused and no active jobs before a run counts as stuck and is
+# cancelled; a short gap between two steps looks the same for a moment.
+GALAXY_STUCK_POLLS = 10
 # Names of the Galaxy workflow outputs; the .ga file must use these labels.
 GALAXY_MANIFEST_OUTPUT = "manifest"
 GALAXY_RESULTS_OUTPUT = "results"
@@ -185,7 +191,7 @@ class ZenodoHarvestWorkflow:
                 user_id=data.user_id,
                 run_id=run_id,
                 max_records=data.max_records,
-                allow_duplicate_projects=data.allow_duplicate_projects,
+                allow_duplicate_files=data.allow_duplicate_files,
                 dry_run=data.dry_run,
                 **data.config_overrides(),
             ),
@@ -202,15 +208,17 @@ class ZenodoHarvestWorkflow:
             skipped = None
         if skipped:
             galaxy = skipped
-            nomad = merge = {"status": "skipped", "reason": "no_galaxy_run"}
+            nomad = merge = publish = {"status": "skipped", "reason": "no_galaxy_run"}
             steps |= {"galaxy": galaxy, "nomad": nomad, "merge": merge}
+            steps["publish"] = publish
         else:
             batches = await self._batches(
                 data, run_id, run_dir, planned.record_ids, retry_policy
             )
             galaxy, nomad, merge = _totals(batches)
+            publish = _publish_total(batches, data.publish)
             steps |= {"batches": batches, "galaxy": galaxy, "nomad": nomad}
-            steps["merge"] = merge
+            steps |= {"merge": merge, "publish": publish}
             failed = [batch for batch in batches if "failure" in batch]
             if failed:
                 # The other batches are done; now the run fails and is reported.
@@ -236,6 +244,7 @@ class ZenodoHarvestWorkflow:
             "galaxy": galaxy,
             "nomad": nomad,
             "merge": merge,
+            "publish": publish,
             "report_path": report,
             "email": email,
         }
@@ -300,7 +309,7 @@ class ZenodoHarvestWorkflow:
                     user_id=data.user_id,
                     run_id=batch_id,
                     record_ids=record_ids,
-                    allow_duplicate_projects=data.allow_duplicate_projects,
+                    allow_duplicate_files=data.allow_duplicate_files,
                 ),
                 start_to_close_timeout=timedelta(minutes=5),
                 retry_policy=retry_policy,
@@ -311,7 +320,7 @@ class ZenodoHarvestWorkflow:
             summary["galaxy"] = galaxy
             skip = _skip_reason(fetched, data.dry_run)
             if skip:
-                summary["nomad"] = summary["merge"] = {
+                summary["nomad"] = summary["merge"] = summary["publish"] = {
                     "status": "skipped",
                     "reason": skip,
                 }
@@ -329,6 +338,8 @@ class ZenodoHarvestWorkflow:
             summary["merge"] = await self._merge_state(
                 fetched, projects, data.user_id, retry_policy
             )
+            self._step = "publish"
+            summary["publish"] = await self._publish(projects, data, retry_policy)
         except (ActivityError, ApplicationError) as error:
             if _is_stop(error):
                 raise
@@ -361,19 +372,34 @@ class ZenodoHarvestWorkflow:
             start_to_close_timeout=timedelta(minutes=5),
             retry_policy=retry_policy,
         )
+        poll_input = PollGalaxyInput(
+            invocation_id=started.invocation_id,
+            galaxy_api_key=galaxy_api_key,
+            **data.config_overrides(),
+        )
+        stuck_polls = 0
         for _ in range(GALAXY_MAX_POLLS):
             polled = await workflow.execute_activity(
                 poll_galaxy,
-                PollGalaxyInput(
-                    invocation_id=started.invocation_id,
-                    galaxy_api_key=galaxy_api_key,
-                    **data.config_overrides(),
-                ),
+                poll_input,
                 start_to_close_timeout=timedelta(seconds=60),
                 retry_policy=retry_policy,
             )
             if polled.done:
                 break
+            stuck_polls = stuck_polls + 1 if polled.state == "stuck" else 0
+            if stuck_polls >= GALAXY_STUCK_POLLS:
+                await workflow.execute_activity(
+                    cancel_galaxy,
+                    poll_input,
+                    start_to_close_timeout=timedelta(seconds=60),
+                    retry_policy=retry_policy,
+                )
+                # No report yet: the state stays, so the next run handles these files.
+                raise ApplicationError(
+                    f"Galaxy invocation {started.invocation_id} stopped on paused jobs "
+                    f"and was cancelled; see history {started.history_id}"
+                )
             await workflow.sleep(GALAXY_POLL_INTERVAL)
         else:
             raise ApplicationError(
@@ -492,6 +518,35 @@ class ZenodoHarvestWorkflow:
         )
         return {"status": "ok", **merged.model_dump()}
 
+    async def _publish(
+        self,
+        projects: CreateProjectsResult,
+        data: ZenodoHarvestWorkflowInput,
+        retry_policy: RetryPolicy,
+    ) -> dict:
+        """Publish the batch's projects if the run asks for it.
+
+        Off by default; a run started before this step existed never calls it,
+        so its history replays unchanged.
+        """
+        if not data.publish:
+            return {"status": "skipped", "reason": "off"}
+        upload_ids = sorted(set(projects.upload_ids.values()))
+        if not upload_ids:
+            return {"status": "skipped", "reason": "no_project"}
+        published = await workflow.execute_activity(
+            publish_projects,
+            PublishProjectsInput(
+                user_id=data.user_id,
+                upload_ids=upload_ids,
+                **data.config_overrides(),
+            ),
+            # Each project first waits for its processing (up to 10 min).
+            start_to_close_timeout=timedelta(hours=2),
+            retry_policy=retry_policy,
+        )
+        return {"status": "ok", **published.model_dump()}
+
     async def _report(
         self,
         run_dir: str,
@@ -581,6 +636,21 @@ def _totals(batches: list[dict]) -> tuple[dict, dict, dict]:
         reasons = [b["merge"] for b in batches if "merge" in b]
         merge = reasons[0] if reasons else {"status": "skipped", "reason": "no_batch"}
     return galaxy, nomad, merge
+
+
+def _publish_total(batches: list[dict], publish: bool) -> dict:
+    """The publish summary of all batches, for the report."""
+    done = [b["publish"] for b in batches if b.get("publish", {}).get("status") == "ok"]
+    if done:
+        return {
+            "status": "ok",
+            "published": [u for d in done for u in d["published"]],
+            "failed": {k: v for d in done for k, v in d["failed"].items()},
+        }
+    if not publish:
+        return {"status": "skipped", "reason": "off"}
+    reasons = [b["publish"] for b in batches if "publish" in b]
+    return reasons[0] if reasons else {"status": "skipped", "reason": "no_batch"}
 
 
 def _skip_reason(fetched: FetchManifestResult | None, dry_run: bool) -> str | None:
