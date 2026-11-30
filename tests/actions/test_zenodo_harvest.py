@@ -161,8 +161,8 @@ def test_workflow_input_rejects_non_positive_numbers(field, value):
         ZenodoHarvestWorkflowInput(user_id="u1", **{field: value})
 
 
-def test_workflow_input_defaults_to_dry_run():
-    assert ZenodoHarvestWorkflowInput(user_id="u1").dry_run is True
+def test_workflow_input_is_no_dry_run_by_default():
+    assert ZenodoHarvestWorkflowInput(user_id="u1").dry_run is False
 
 
 def test_workflow_input_does_not_publish_by_default():

@@ -118,7 +118,7 @@ class ZenodoHarvestWorkflowInput(BaseModel):
         ..., description="Unique identifier for the user who initiated the workflow."
     )
     dry_run: bool = Field(
-        True,
+        False,
         description="Convert, but create no NOMAD projects and keep the state "
         "unchanged. Example: on for a first test.",
     )

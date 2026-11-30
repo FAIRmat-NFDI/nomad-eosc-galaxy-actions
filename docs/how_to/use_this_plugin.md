@@ -29,7 +29,7 @@ Start it from **Actions** in the main menu of the NOMAD user interface. No proje
 
 | Field | Meaning |
 |---|---|
-| `dry_run` | Search, plan and convert, but create no NOMAD projects and keep the record of processed files unchanged. This is the default behavior. |
+| `dry_run` | Search, plan and convert, but create no NOMAD projects and keep the record of processed files unchanged. Off by default; turn it on for a first test. |
 | `publish` | Publish the projects that the run creates or updates. Off by default, and ignored in a dry run. Publishing cannot be undone. A project NOMAD refuses to publish (for example, after failed processing) stays private and is listed in the report. A published project takes no new files, so a later version of the same Zenodo record gets a new project with the same name. Your project `zenodo_harvest_state` is never published. |
 | `galaxy_url` | Galaxy server. If this is empty, the Action uses the harvest config's `galaxy_url`. If it is not the config's server, `galaxy_api_key` is required: the worker's key is only sent to the config's Galaxy. |
 | `galaxy_workflow_id` | ID of the harvest workflow in Galaxy. If this is empty, the Action uses the harvest config's `galaxy_workflow_id`. |
