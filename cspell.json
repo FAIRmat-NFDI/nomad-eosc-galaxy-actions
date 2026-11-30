@@ -25,6 +25,7 @@
     "python"
   ],
   "words": [
+    "Bruker",
     "caplog",
     "Complementaries",
     "conceptdoi",
@@ -39,9 +40,11 @@
     "llmlb",
     "multimodal",
     "Nanonis",
+    "Planemo",
     "Qwen",
     "rawfiles",
     "replayable",
+    "tecky",
     "topo",
     "usefixtures"
   ],
