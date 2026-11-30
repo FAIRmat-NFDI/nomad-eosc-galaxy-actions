@@ -80,6 +80,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     FinishRunInput,
     MergeStateInput,
     PollGalaxyInput,
+    PrepareBatchInput,
     PrepareRunInput,
     RunGalaxyInput,
     SearchZenodoInput,
@@ -159,6 +160,25 @@ def test_write_run_config_overwrites_previous_run(tmp_path):
 def test_workflow_input_rejects_non_positive_numbers(field, value):
     with pytest.raises(ValidationError):
         ZenodoHarvestWorkflowInput(user_id="u1", **{field: value})
+
+
+@pytest.mark.parametrize("name", ["allow_duplicate_files", "allow_duplicate_projects"])
+def test_duplicate_files_flag_also_loads_its_old_name(name):
+    """Inputs saved before the rename still work."""
+    data = {"user_id": "u1", "run_dir": "r", "run_id": "r", name: True}
+
+    assert ZenodoHarvestWorkflowInput(
+        user_id="u1", **{name: True}
+    ).allow_duplicate_files
+    assert BuildWorkListInput(**data).allow_duplicate_files
+    assert PrepareBatchInput(folder="b", record_ids=[], **data).allow_duplicate_files
+
+
+def test_duplicate_files_flag_is_shown_with_its_new_name():
+    properties = ZenodoHarvestWorkflowInput.model_json_schema()["properties"]
+
+    assert "allow_duplicate_files" in properties
+    assert "allow_duplicate_projects" not in properties
 
 
 def test_workflow_input_is_no_dry_run_by_default():
@@ -1457,7 +1477,7 @@ async def test_duplicates_allowed_or_from_another_user(
     _real_galaxy(fake_galaxy)
     await _run_workflow(first, dry_run=False)
 
-    for user_id, inputs in (("u1", {"allow_duplicate_projects": True}), ("u2", {})):
+    for user_id, inputs in (("u1", {"allow_duplicate_files": True}), ("u2", {})):
         run_dir = actions_fs / "plan" / user_id
         run_dir.mkdir(parents=True)
         _search(run_dir)

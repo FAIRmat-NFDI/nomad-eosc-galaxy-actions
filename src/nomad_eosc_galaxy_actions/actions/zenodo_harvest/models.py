@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     Field,
     SecretStr,
@@ -29,6 +30,10 @@ from nomad_eosc_galaxy_actions.credentials import reveal
 # The run uses the form's values; an empty field uses the config's value.
 FORM_CONFIG = installation_config()
 RECORD_ID_PATTERN = r"^\d+$"
+# Renamed from `allow_duplicate_projects`: inputs saved before still load.
+DUPLICATE_FILES_ALIAS = AliasChoices(
+    "allow_duplicate_files", "allow_duplicate_projects"
+)
 # Shown as suggestions under the form's query field (JSON schema `examples`).
 # Each one found records on Zenodo on 2026-11-09.
 ZENODO_QUERY_EXAMPLES = [
@@ -204,10 +209,11 @@ class ZenodoHarvestWorkflowInput(BaseModel):
         description="With repeat_every_days: number of runs, the first included. "
         "Example: 4 → this run and 3 repeats",
     )
-    allow_duplicate_projects: bool = Field(
+    allow_duplicate_files: bool = Field(
         False,
-        description="Also convert raw files already in one of your NOMAD projects. "
-        "Example: off",
+        validation_alias=DUPLICATE_FILES_ALIAS,
+        description="Also convert raw files already in another of your NOMAD "
+        "projects. Example: off",
     )
     use_llm: bool = Field(
         True,
@@ -403,7 +409,7 @@ class BuildWorkListInput(ConfigOverrides):
     max_records: int | None = Field(
         None, description="Limit for records with work; empty means no limit."
     )
-    allow_duplicate_projects: bool = False
+    allow_duplicate_files: bool = Field(False, validation_alias=DUPLICATE_FILES_ALIAS)
     dry_run: bool = Field(False, description="Do not save the state synced from NOMAD.")
 
 
@@ -427,7 +433,7 @@ class PrepareBatchInput(BaseModel):
     user_id: str
     run_id: str = Field(..., description="The batch's own run ID, sent to Galaxy.")
     record_ids: list[str]
-    allow_duplicate_projects: bool = False
+    allow_duplicate_files: bool = Field(False, validation_alias=DUPLICATE_FILES_ALIAS)
 
 
 class PrepareBatchResult(BaseModel):

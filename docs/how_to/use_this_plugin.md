@@ -45,7 +45,7 @@ Start it from **Actions** in the main menu of the NOMAD user interface. No proje
 | `records_per_work_list` | Zenodo records sent to Galaxy together in one work list. Each work list is one Galaxy run. The default is 1. If this is empty, all records go into one work list. Example: `max_records` 6 and `records_per_work_list` 2 → 6 records in 3 Galaxy runs of 2 records. |
 | `repeat_every_days` | Start a new run this many days after the previous one started. The default is 7 (weekly). If this is empty, the Action runs once. |
 | `max_runs` | With `repeat_every_days`: stop after this many runs. The default is 1, so the Action runs once. If this is empty, the runs go on until the Action is stopped. |
-| `allow_duplicate_projects` | If on, also convert raw files that are already in one of your NOMAD projects. Off by default. |
+| `allow_duplicate_files` | If on, also convert raw files that are already in another of your NOMAD projects (see [Duplicate files](#duplicate-files)). Off by default. Renamed from `allow_duplicate_projects`; inputs saved with the old name still work. |
 | `use_llm` | An LLM ([LLM Hub](https://galaxyproject.org/news/2025-10-10-llm-hub/){:target="_blank" rel="noopener"} on Galaxy) fills the ELN fields the rules leave empty, e.g. sample and instrument. On by default. See [LLM-written ELN](#llm-written-eln). |
 | `llm_model` | LLM Hub **multimodal** model. The default is `mistral-medium-3.5-e-infra.cz` (usegalaxy.eu). If this is empty, the Action uses the harvest config's `llm_model`. |
 | `galaxy_api_key` | Your Galaxy API key. If this is empty, the Action uses the worker's `GALAXY_API_KEY`, if the administrators set one. |
@@ -57,7 +57,7 @@ The two keys are secrets: the form hides them, and they are never written to the
 
 Each user has their own record of processed files, so users do not block each other. A user can run one harvest at a time. If you start a second harvest while one is still running, the second one stops right away with an error. The error message names the running harvest, so you can find it under **Actions**.
 
-### Duplicate projects
+### Duplicate files
 
 A raw file is recognized by its SHA-256 checksum. If it is already in one of your NOMAD projects, it is not converted again, and the report lists it as `duplicate` with the project's upload ID. Other users' private projects do not count.
 

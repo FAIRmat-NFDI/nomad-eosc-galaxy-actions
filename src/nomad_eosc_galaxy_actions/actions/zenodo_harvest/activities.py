@@ -465,9 +465,7 @@ def build_work_list(data: BuildWorkListInput) -> BuildWorkListResult:
         zenodo_client.ZenodoRecord.model_validate(record)
         for record in search_result["candidates"]
     ]
-    in_projects = _in_projects(
-        harvest_config, data.user_id, data.allow_duplicate_projects
-    )
+    in_projects = _in_projects(harvest_config, data.user_id, data.allow_duplicate_files)
     _pull_state(harvest_config, data.user_id)
     synced = _sync_from_nomad(harvest_config, data.user_id, candidates)
     if any(synced.values()) and not data.dry_run:
@@ -542,9 +540,7 @@ def prepare_batch(data: PrepareBatchInput) -> PrepareBatchResult:
     harvest_config = _harvest_config()
     run_dir = Path(data.run_dir)
     content = json.loads((run_dir / WORK_LIST_FILE).read_text(encoding="utf-8"))
-    in_projects = _in_projects(
-        harvest_config, data.user_id, data.allow_duplicate_projects
-    )
+    in_projects = _in_projects(harvest_config, data.user_id, data.allow_duplicate_files)
     _pull_state(harvest_config, data.user_id)
     with StateStore(_state_path(harvest_config, data.user_id)) as store:
         batch = work_list.batch_work_list(
