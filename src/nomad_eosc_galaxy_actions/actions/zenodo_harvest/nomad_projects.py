@@ -14,8 +14,10 @@ from the zip Galaxy builds for that version. Rules for working against NOMAD
   time, counted on the server, not locally;
 - an existing unpublished project with the same name gets the new version,
   so a retry never creates a second one;
-- there is no publish code: projects stay private until a person publishes
-  them in the NOMAD GUI.
+- projects stay private, unless the run's `publish` flag is on: then the
+  projects of the run are published (`publish_projects`). Publishing cannot
+  be undone, and a published project takes no new files, so a later version
+  of the record gets a new project.
 
 `RestProjects` uses the NOMAD API (https://docs.nomad-lab.eu/howto/manage/program/api.html).
 Framework-agnostic: no NOMAD or Temporal imports.
@@ -83,6 +85,9 @@ class Projects(Protocol):
 
     def write_file(self, upload_id: str, path: str, content: bytes) -> None:
         """Write (or replace) a file of a project."""
+
+    def publish(self, upload_id: str) -> None:
+        """Publish a project, once its processing is done. Cannot be undone."""
 
 
 def project_name(concept_record_id: str) -> str:
@@ -244,6 +249,40 @@ def create_project(  # noqa: PLR0913
     return projects.create(name, zip_path), True
 
 
+def publish_projects(
+    projects: Projects, upload_ids: list[str]
+) -> tuple[list[str], dict[str, str]]:
+    """Publish the user's unpublished harvest projects among `upload_ids`.
+
+    A project that NOMAD refuses stays private with the reason, and the others
+    are still published. Other projects, such as the state project, are never
+    published. Returns the published upload IDs and upload ID → reason.
+    """
+    names = {u: n for n, u in projects.unpublished_projects().items()}
+    published: list[str] = []
+    failed: dict[str, str] = {}
+    for upload_id in dict.fromkeys(upload_ids):
+        if not HARVEST_PROJECT.fullmatch(names.get(upload_id, "")):
+            failed[upload_id] = "not an unpublished harvest project"
+            continue
+        try:
+            projects.publish(upload_id)
+        except Exception as error:  # noqa: BLE001  # the others are still published
+            failed[upload_id] = _error_text(error)
+            continue
+        published.append(upload_id)
+    return published, failed
+
+
+def _error_text(error: Exception) -> str:
+    """NOMAD's `detail` for a refused request, else the error itself."""
+    response = getattr(error, "response", None)
+    try:
+        return str(response.json()["detail"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return str(error) or type(error).__name__
+
+
 def wait_until_idle(is_processing, timeout: float = PROCESSING_TIMEOUT) -> None:
     """Wait until `is_processing()` is False; NOMAD refuses changes meanwhile.
 
@@ -334,6 +373,14 @@ class RestProjects:
         target = PurePosixPath(path)
         folder = "" if str(target.parent) == "." else str(target.parent)
         self._put(upload_id, folder, target.name, content)
+
+    def publish(self, upload_id: str) -> None:
+        # Without embargo; NOMAD refuses a project that failed processing.
+        wait_until_idle(lambda: self._processing(upload_id))
+        response = self._session.post(
+            f"{self._url}/uploads/{upload_id}/action/publish", timeout=self._timeout
+        )
+        response.raise_for_status()
 
 
 def write_temp_file(name: str, content: bytes) -> Path:

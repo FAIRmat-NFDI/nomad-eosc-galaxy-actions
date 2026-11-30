@@ -19,7 +19,7 @@ Once `COMPLETED`, a new entry appears in the same upload: the original spectrum'
 
 ## Harvest SPM datasets from Zenodo
 
-The **ZenodoHarvestAction** finds openly licensed SPM (scanning probe microscopy, e.g. STM, STS and AFM) datasets on Zenodo, converts their raw files to NeXus on Galaxy and stores each Zenodo dataset as a private NOMAD project, with one folder per record version. It remembers what it has processed, so the next run only handles new files.
+The **ZenodoHarvestAction** finds openly licensed SPM (scanning probe microscopy, e.g. STM, STS and AFM) datasets on Zenodo, converts their raw files to NeXus on Galaxy and stores each Zenodo dataset as a private NOMAD project, with one folder per record version. With `publish` on, it publishes these projects. It remembers what it has processed, so the next run only handles new files.
 
 The form fields are filled with this installation's harvest config (see [Worker settings](#worker-settings)), so a new or restarted run needs few inputs. The run uses the values in the form. If you empty a field, the Action uses the config's value. A list in the form replaces the config's list. To extend a list, add the new items to the shown ones.
 
@@ -30,6 +30,7 @@ Start it from **Actions** in the main menu of the NOMAD user interface. No proje
 | Field | Meaning |
 |---|---|
 | `dry_run` | Search, plan and convert, but create no NOMAD projects and keep the record of processed files unchanged. This is the default behavior. |
+| `publish` | Publish the projects that the run creates or updates. Off by default, and ignored in a dry run. Publishing cannot be undone. A project NOMAD refuses to publish (for example, after failed processing) stays private and is listed in the report. A published project takes no new files, so a later version of the same Zenodo record gets a new project with the same name. Your project `zenodo_harvest_state` is never published. |
 | `galaxy_url` | Galaxy server. If this is empty, the Action uses the harvest config's `galaxy_url`. If it is not the config's server, `galaxy_api_key` is required: the worker's key is only sent to the config's Galaxy. |
 | `galaxy_workflow_id` | ID of the harvest workflow in Galaxy. If this is empty, the Action uses the harvest config's `galaxy_workflow_id`. |
 | `zenodo_url` | Zenodo server, e.g. `https://sandbox.zenodo.org`. If this is empty, the Action uses the harvest config's `zenodo_url`. If it is not the config's server, the worker's `ZENODO_TOKEN` is not sent. |

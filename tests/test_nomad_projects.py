@@ -26,6 +26,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.nomad_projects import (
     merge_references,
     project_limit,
     project_name,
+    publish_projects,
     version_folder,
     wait_until_idle,
 )
@@ -44,6 +45,8 @@ class InMemoryProjects:
         }
         self.created: list[str] = []
         self.added: list[str] = []
+        self.published: list[str] = []
+        self.refused: dict[str, str] = {}  # upload ID → error on publish
 
     def unpublished_projects(self) -> dict[str, str]:
         return dict(self.projects)
@@ -65,6 +68,13 @@ class InMemoryProjects:
 
     def write_file(self, upload_id: str, path: str, content: bytes) -> None:
         self.files[upload_id][path] = content
+
+    def publish(self, upload_id: str) -> None:
+        if upload_id in self.refused:
+            raise RuntimeError(self.refused[upload_id])
+        self.published.append(upload_id)
+        # A published project is no longer listed as unpublished.
+        self.projects = {n: u for n, u in self.projects.items() if u != upload_id}
 
     def _extract(self, upload_id: str, zip_path: Path) -> None:
         with zipfile.ZipFile(zip_path) as archive:
@@ -329,6 +339,72 @@ def test_adding_works_at_the_limit(zip_path):
     )
 
 
+# publish_projects
+
+
+def test_publish_projects():
+    projects = InMemoryProjects([NAME, "zenodo_200"])
+
+    result = publish_projects(projects, [f"id-{NAME}", "id-zenodo_200"])
+
+    assert result == ([f"id-{NAME}", "id-zenodo_200"], {})
+    assert projects.unpublished_projects() == {}
+
+
+def test_publish_projects_of_an_empty_list():
+    projects = InMemoryProjects([NAME])
+
+    assert publish_projects(projects, []) == ([], {})
+    assert projects.published == []
+
+
+def test_refused_project_stays_private_and_the_others_are_published():
+    projects = InMemoryProjects([NAME, "zenodo_200"])
+    projects.refused[f"id-{NAME}"] = "failed processing"
+
+    result = publish_projects(projects, [f"id-{NAME}", "id-zenodo_200"])
+
+    assert result == (["id-zenodo_200"], {f"id-{NAME}": "failed processing"})
+
+
+@pytest.mark.parametrize(
+    "name", ["zenodo_harvest_state", "my_project", "zenodo_100_extra"]
+)
+def test_other_projects_are_never_published(name):
+    projects = InMemoryProjects([name])
+
+    published, failed = publish_projects(projects, [f"id-{name}"])
+
+    assert (published, projects.published) == ([], [])
+    assert failed == {f"id-{name}": "not an unpublished harvest project"}
+
+
+def test_published_or_unknown_project_is_not_published_again():
+    projects = InMemoryProjects([NAME])
+    publish_projects(projects, [f"id-{NAME}"])
+
+    published, failed = publish_projects(projects, [f"id-{NAME}", "id-x"])
+
+    assert (published, projects.published) == ([], [f"id-{NAME}"])
+    assert set(failed) == {f"id-{NAME}", "id-x"}
+
+
+def test_same_project_twice_is_published_once():
+    projects = InMemoryProjects([NAME])
+
+    assert publish_projects(projects, [f"id-{NAME}"] * 2) == ([f"id-{NAME}"], {})
+
+
+def test_each_version_after_a_publish_gets_a_new_project(zip_path):
+    projects = InMemoryProjects()
+    for version in (1, 2, 3):
+        upload_id, created = create_project(projects, NAME, zip_path, [REFERENCE])
+        assert created, f"version {version}"
+        publish_projects(projects, [upload_id])
+
+    assert projects.created == [NAME] * 3
+
+
 # RestProjects (against a local fake NOMAD server)
 
 
@@ -394,6 +470,35 @@ def test_rest_adds_zip_after_processing(fake_nomad, zip_path):
         ("PUT", "/api/v1/uploads/u1/raw/"),
     ]
     assert fake_nomad.requests[-1][2] == {"file_name": "101.zip"}
+
+
+def test_rest_publishes_after_processing(fake_nomad):
+    fake_nomad.projects = {"u1": {"upload_name": NAME, "published": False}}
+    fake_nomad.busy_polls = 1  # processing at the first check
+
+    RestProjects(fake_nomad.url, "pat-1").publish("u1")
+
+    assert fake_nomad.projects["u1"]["published"] is True
+    methods = [(m, p) for m, p, _ in fake_nomad.requests]
+    assert methods == [
+        ("GET", "/api/v1/uploads/u1"),
+        ("GET", "/api/v1/uploads/u1"),
+        ("POST", "/api/v1/uploads/u1/action/publish"),
+    ]
+    assert fake_nomad.requests[-1][2] == {}  # no embargo
+
+
+def test_rest_publish_keeps_nomads_reason(fake_nomad):
+    fake_nomad.projects = {
+        "u1": {"upload_name": NAME, "published": False},
+        "u2": {"upload_name": "zenodo_200", "published": False},
+    }
+    fake_nomad.publish_refused = {"u1": "Cannot publish an upload that failed."}
+
+    result = publish_projects(RestProjects(fake_nomad.url, "pat-1"), ["u1", "u2"])
+
+    assert result == (["u2"], {"u1": "Cannot publish an upload that failed."})
+    assert fake_nomad.projects["u1"]["published"] is False
 
 
 def test_rest_reads_and_writes_files(fake_nomad):

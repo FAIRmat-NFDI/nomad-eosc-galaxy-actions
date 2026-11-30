@@ -26,6 +26,7 @@ with workflow.unsafe.imports_passed_through():
         poll_galaxy,
         prepare_batch,
         prepare_run,
+        publish_projects,
         run_galaxy,
         search_zenodo,
         write_report,
@@ -43,6 +44,7 @@ with workflow.unsafe.imports_passed_through():
         PollGalaxyInput,
         PrepareBatchInput,
         PrepareRunInput,
+        PublishProjectsInput,
         RunGalaxyInput,
         SearchZenodoInput,
         WriteReportInput,
@@ -206,15 +208,17 @@ class ZenodoHarvestWorkflow:
             skipped = None
         if skipped:
             galaxy = skipped
-            nomad = merge = {"status": "skipped", "reason": "no_galaxy_run"}
+            nomad = merge = publish = {"status": "skipped", "reason": "no_galaxy_run"}
             steps |= {"galaxy": galaxy, "nomad": nomad, "merge": merge}
+            steps["publish"] = publish
         else:
             batches = await self._batches(
                 data, run_id, run_dir, planned.record_ids, retry_policy
             )
             galaxy, nomad, merge = _totals(batches)
+            publish = _publish_total(batches, data.publish)
             steps |= {"batches": batches, "galaxy": galaxy, "nomad": nomad}
-            steps["merge"] = merge
+            steps |= {"merge": merge, "publish": publish}
             failed = [batch for batch in batches if "failure" in batch]
             if failed:
                 # The other batches are done; now the run fails and is reported.
@@ -240,6 +244,7 @@ class ZenodoHarvestWorkflow:
             "galaxy": galaxy,
             "nomad": nomad,
             "merge": merge,
+            "publish": publish,
             "report_path": report,
             "email": email,
         }
@@ -315,7 +320,7 @@ class ZenodoHarvestWorkflow:
             summary["galaxy"] = galaxy
             skip = _skip_reason(fetched, data.dry_run)
             if skip:
-                summary["nomad"] = summary["merge"] = {
+                summary["nomad"] = summary["merge"] = summary["publish"] = {
                     "status": "skipped",
                     "reason": skip,
                 }
@@ -333,6 +338,8 @@ class ZenodoHarvestWorkflow:
             summary["merge"] = await self._merge_state(
                 fetched, projects, data.user_id, retry_policy
             )
+            self._step = "publish"
+            summary["publish"] = await self._publish(projects, data, retry_policy)
         except (ActivityError, ApplicationError) as error:
             if _is_stop(error):
                 raise
@@ -511,6 +518,35 @@ class ZenodoHarvestWorkflow:
         )
         return {"status": "ok", **merged.model_dump()}
 
+    async def _publish(
+        self,
+        projects: CreateProjectsResult,
+        data: ZenodoHarvestWorkflowInput,
+        retry_policy: RetryPolicy,
+    ) -> dict:
+        """Publish the batch's projects if the run asks for it.
+
+        Off by default; a run started before this step existed never calls it,
+        so its history replays unchanged.
+        """
+        if not data.publish:
+            return {"status": "skipped", "reason": "off"}
+        upload_ids = sorted(set(projects.upload_ids.values()))
+        if not upload_ids:
+            return {"status": "skipped", "reason": "no_project"}
+        published = await workflow.execute_activity(
+            publish_projects,
+            PublishProjectsInput(
+                user_id=data.user_id,
+                upload_ids=upload_ids,
+                **data.config_overrides(),
+            ),
+            # Each project first waits for its processing (up to 10 min).
+            start_to_close_timeout=timedelta(hours=2),
+            retry_policy=retry_policy,
+        )
+        return {"status": "ok", **published.model_dump()}
+
     async def _report(
         self,
         run_dir: str,
@@ -600,6 +636,21 @@ def _totals(batches: list[dict]) -> tuple[dict, dict, dict]:
         reasons = [b["merge"] for b in batches if "merge" in b]
         merge = reasons[0] if reasons else {"status": "skipped", "reason": "no_batch"}
     return galaxy, nomad, merge
+
+
+def _publish_total(batches: list[dict], publish: bool) -> dict:
+    """The publish summary of all batches, for the report."""
+    done = [b["publish"] for b in batches if b.get("publish", {}).get("status") == "ok"]
+    if done:
+        return {
+            "status": "ok",
+            "published": [u for d in done for u in d["published"]],
+            "failed": {k: v for d in done for k, v in d["failed"].items()},
+        }
+    if not publish:
+        return {"status": "skipped", "reason": "off"}
+    reasons = [b["publish"] for b in batches if "publish" in b]
+    return reasons[0] if reasons else {"status": "skipped", "reason": "no_batch"}
 
 
 def _skip_reason(fetched: FetchManifestResult | None, dry_run: bool) -> str | None:

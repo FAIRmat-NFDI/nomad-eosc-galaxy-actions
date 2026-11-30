@@ -67,6 +67,8 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     PrepareBatchResult,
     PrepareRunInput,
     PrepareRunResult,
+    PublishProjectsInput,
+    PublishProjectsResult,
     RunGalaxyInput,
     RunGalaxyResult,
     SearchZenodoInput,
@@ -849,6 +851,23 @@ def merge_state(data: MergeStateInput) -> MergeSummary:
         ) from error
     activity.logger.info("State merged: %s", summary)
     return summary
+
+
+@activity.defn
+def publish_projects(data: PublishProjectsInput) -> PublishProjectsResult:
+    """Publish the batch's projects (run with `publish` on). Cannot be undone.
+
+    A project NOMAD refuses (e.g. failed processing) stays private and is
+    reported; it does not fail the run.
+    """
+    projects = _projects(_harvest_config(data), data.user_id)
+    published, failed = nomad_projects.publish_projects(projects, data.upload_ids)
+    for upload_id, reason in failed.items():
+        activity.logger.warning("Project %s not published: %s", upload_id, reason)
+    activity.logger.info(
+        "NOMAD projects: %d published, %d not published", len(published), len(failed)
+    )
+    return PublishProjectsResult(published=published, failed=failed)
 
 
 @activity.defn

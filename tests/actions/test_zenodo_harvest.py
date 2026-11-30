@@ -55,6 +55,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
     poll_galaxy,
     prepare_batch,
     prepare_run,
+    publish_projects,
     report_folder,
     run_galaxy,
     search_zenodo,
@@ -162,6 +163,10 @@ def test_workflow_input_rejects_non_positive_numbers(field, value):
 
 def test_workflow_input_defaults_to_dry_run():
     assert ZenodoHarvestWorkflowInput(user_id="u1").dry_run is True
+
+
+def test_workflow_input_does_not_publish_by_default():
+    assert ZenodoHarvestWorkflowInput(user_id="u1").publish is False
 
 
 def test_secrets_are_hidden_in_the_form_and_the_model():
@@ -315,6 +320,7 @@ ALL_ACTIVITIES = [
     fetch_projects,
     create_projects,
     merge_state,
+    publish_projects,
     write_report,
     email_report,
     finish_run,
@@ -1598,6 +1604,88 @@ async def test_batches_after_the_project_limit_are_skipped(
         "records": [THIRD],
         "skipped": "project_limit",
     }
+
+
+def _publish_requests(fake_nomad) -> list:
+    return [r for r in fake_nomad.requests if r[1].endswith("/action/publish")]
+
+
+def _published(fake_nomad) -> list[str]:
+    return [p["upload_name"] for p in fake_nomad.projects.values() if p["published"]]
+
+
+@pytest.mark.asyncio
+async def test_workflow_does_not_publish_without_the_flag(
+    actions_fs, nomad_config, fake_galaxy
+):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert result["publish"] == {"status": "skipped", "reason": "off"}
+    assert _publish_requests(nomad_config) == []
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    assert "| NOMAD publish | skipped (off) |" in markdown.read_text()
+
+
+@pytest.mark.asyncio
+async def test_workflow_publishes_the_projects_but_not_the_state(
+    actions_fs, nomad_config, fake_galaxy
+):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=False, publish=True
+    )
+
+    assert result["publish"] == {"status": "ok", "published": ["up-1"], "failed": {}}
+    assert _published(nomad_config) == [f"zenodo_{CID}"]  # the state stays private
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    text = markdown.read_text()
+    assert "| NOMAD publish | ok: 1 published, 0 not published |" in text
+    assert "Projects not published" not in text
+
+
+@pytest.mark.asyncio
+async def test_workflow_dry_run_does_not_publish(actions_fs, nomad_config, fake_galaxy):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=True, publish=True
+    )
+
+    assert result["publish"] == {"status": "skipped", "reason": "dry_run"}
+    assert _publish_requests(nomad_config) == []
+
+
+@pytest.mark.asyncio
+async def test_refused_publish_keeps_the_project_and_the_run(
+    actions_fs, nomad_config, fake_galaxy
+):
+    from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
+
+    _real_galaxy(fake_galaxy)
+    reason = "Cannot publish an upload that failed processing."
+    nomad_config.publish_refused = {"up-1": reason}
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=False, publish=True
+    )
+
+    assert result["publish"] == {
+        "status": "ok",
+        "published": [],
+        "failed": {"up-1": reason},
+    }
+    assert result["merge"]["status"] == "ok"
+    assert _published(nomad_config) == []
+    with StateStore(_state(actions_fs)) as store:
+        assert store.known_sha256(CID) != []  # merged before the publish
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    text = markdown.read_text()
+    assert "| NOMAD publish | ok: 0 published, 1 not published |" in text
+    assert "## Projects not published\n\n| NOMAD upload ID | Reason |" in text
+    assert f"| up-1 | {reason} |" in text
 
 
 @pytest.mark.asyncio

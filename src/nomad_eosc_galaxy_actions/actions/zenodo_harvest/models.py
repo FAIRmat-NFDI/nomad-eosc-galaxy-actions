@@ -122,6 +122,11 @@ class ZenodoHarvestWorkflowInput(BaseModel):
         description="Convert, but create no NOMAD projects and keep the state "
         "unchanged. Example: on for a first test.",
     )
+    publish: bool = Field(
+        False,
+        description="Publish the projects this run creates or updates. Cannot be "
+        "undone; ignored in a dry run. Example: off",
+    )
     galaxy_url: str | None = Field(
         FORM_CONFIG.galaxy_url,
         description="Galaxy server. If empty, the harvest config's one is used. "
@@ -516,6 +521,20 @@ class CreateProjectsResult(BaseModel):
     left_out: dict[str, str] = Field(
         ..., description="Record ID → reason, for records without a project."
     )
+
+
+class PublishProjectsInput(ConfigOverrides):
+    """Input for the activity that publishes the projects of one batch."""
+
+    user_id: str = Field(
+        ..., description="Owner of the projects when no nomad_url is configured."
+    )
+    upload_ids: list[str] = Field(..., description="Projects to publish.")
+
+
+class PublishProjectsResult(BaseModel):
+    published: list[str] = Field(..., description="Upload IDs now published.")
+    failed: dict[str, str] = Field(..., description="Upload ID → why it stays private.")
 
 
 class MergeStateInput(BaseModel):
