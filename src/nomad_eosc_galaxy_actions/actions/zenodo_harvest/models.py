@@ -136,7 +136,7 @@ class ZenodoHarvestWorkflowInput(BaseModel):
     galaxy_url: str | None = Field(
         FORM_CONFIG.galaxy_url,
         description="Galaxy server. If empty, the harvest config's one is used. "
-        "Another one needs your API key. Example: https://usegalaxy.eu",
+        "If another server is used, its API key needs to be supplied.",
     )
     galaxy_workflow_id: str | None = Field(
         FORM_CONFIG.galaxy_workflow_id or None,

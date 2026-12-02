@@ -88,7 +88,8 @@ class Results(BaseModel):
 
 
 # A file without a result (e.g. its Galaxy job crashed or was cancelled) is set to
-# `retry`, so the next run converts it again; after this many runs in a row it fails.
+# `retry`, so the next run converts it again; after `MAX_NO_RESULT_ATTEMPTS` runs
+# in a row it fails.
 MAX_NO_RESULT_ATTEMPTS = 3
 
 

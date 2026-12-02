@@ -45,7 +45,7 @@ Start it from **Actions** in the main menu of the NOMAD user interface. No proje
 | `records_per_work_list` | Zenodo records sent to Galaxy together in one work list. Each work list is one Galaxy run. The default is 1. If this is empty, all records go into one work list. Example: `max_records` 6 and `records_per_work_list` 2 → 6 records in 3 Galaxy runs of 2 records. |
 | `repeat_every_days` | Start a new run this many days after the previous one started. The default is 7 (weekly). If this is empty, the Action runs once. It is also the longest wait for one Galaxy run; a single run waits one day. |
 | `max_runs` | With `repeat_every_days`: stop after this many runs. The default is 1, so the Action runs once. If this is empty, the runs go on until the Action is stopped. |
-| `allow_duplicate_files` | If on, also convert raw files that are already in another of your NOMAD projects (see [Duplicate files](#duplicate-files)). Off by default. Renamed from `allow_duplicate_projects`; inputs saved with the old name still work. |
+| `allow_duplicate_files` | If this is True, also convert raw files that are already in another of your NOMAD projects (see [Duplicate files](#duplicate-files)). Off by default. Renamed from `allow_duplicate_projects`; inputs saved with the old name still work. |
 | `use_llm` | An LLM ([LLM Hub](https://galaxyproject.org/news/2025-10-10-llm-hub/){:target="_blank" rel="noopener"} on Galaxy) fills the ELN fields the rules leave empty, e.g. sample and instrument. On by default. See [LLM-written ELN](#llm-written-eln). |
 | `llm_model` | LLM Hub **multimodal** model. The default is `mistral-medium-3.5-e-infra.cz` (usegalaxy.eu). If this is empty, the Action uses the harvest config's `llm_model`. |
 | `galaxy_api_key` | Your Galaxy API key. If this is empty, the Action uses the worker's `GALAXY_API_KEY`, if the administrators set one. |
@@ -100,7 +100,7 @@ Before planning, each run also searches NOMAD for entries of the found Zenodo da
 - A raw file with an entry in NOMAD is not downloaded or converted again.
 - A raw file whose entry was deleted in NOMAD is converted again by the next run.
 - Failed files and archives are known only from `state.json`. Without the state project, the next run tries them again.
-- A raw file that Galaxy returns no result for (e.g. its job crashed) is converted again by the next run. After 3 such runs in a row it counts as failed.
+- A raw file that Galaxy returns no result for (e.g., because its job crashed) is converted again by the next run. After 3 such runs in a row it counts as failed.
 
 Each real run (not a dry run) also copies its report there: `reports/<start time in UTC>/report.json` and `report.md`. Open them in the project's file browser.
 

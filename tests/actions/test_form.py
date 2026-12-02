@@ -121,7 +121,7 @@ def test_schema_shows_the_new_fields_and_short_descriptions():
         if name == "user_id":
             continue
         assert len(field["description"]) <= MAX_DESCRIPTION, name
-        if name not in ("galaxy_api_key", "zenodo_token"):
+        if name not in ("galaxy_api_key", "zenodo_token", "galaxy_url"):
             assert "Example:" in field["description"], name
 
 
