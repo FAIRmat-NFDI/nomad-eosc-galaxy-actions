@@ -404,10 +404,12 @@ ACTIVE_RUN_FILE = "active_run.json"
 def acquire_run(
     user_dir: str | Path, run_id: str, *, now: datetime, max_age: timedelta
 ) -> None:
-    """Mark `run_id` as the user's active run; calling it again is fine.
+    """Mark `run_id` as the user's active run for `max_age`; calling it again
+    is fine.
 
-    A mark older than `max_age` is from a run that ended without releasing
-    it (e.g. a terminated Action) and is taken over.
+    An expired mark is from a run that ended without releasing it (e.g. a
+    terminated Action) and is taken over. A mark without `expires_at` (older
+    plugin versions) expires `max_age` after its start.
 
     Raises:
         RunLockedError: another run of the user is active.
@@ -417,12 +419,19 @@ def acquire_run(
         if path.is_file():
             active = json.loads(path.read_text(encoding="utf-8"))
             started = datetime.fromisoformat(active["started_at"])
-            if active["run_id"] != run_id and now - started < max_age:
+            expires = active.get("expires_at")
+            expires = datetime.fromisoformat(expires) if expires else started + max_age
+            if active["run_id"] != run_id and now < expires:
                 raise RunLockedError(
                     f"another harvest run of this user is active: "
                     f"{active['run_id']}, started {active['started_at']}"
                 )
-        write_atomically(path, {"run_id": run_id, "started_at": now.isoformat()})
+        mark = {
+            "run_id": run_id,
+            "started_at": now.isoformat(),
+            "expires_at": (now + max_age).isoformat(),
+        }
+        write_atomically(path, mark)
 
 
 def release_run(user_dir: str | Path, run_id: str) -> bool:

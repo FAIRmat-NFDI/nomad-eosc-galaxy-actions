@@ -7,6 +7,7 @@
 
 import json
 import re
+from datetime import timedelta
 from typing import Any
 
 from pydantic import (
@@ -331,6 +332,13 @@ class ZenodoHarvestWorkflowInput(BaseModel):
         """Keyword arguments for the activity inputs based on ConfigOverrides."""
         return {name: getattr(self, name) for name in ConfigOverrides.model_fields}
 
+    def galaxy_wait(self) -> timedelta:
+        """Longest wait for one Galaxy invocation: the repeat interval, so a run
+        gives up before the next one is due; one day for a single run."""
+        if self.repeat_every_days and self.max_runs != 1:
+            return timedelta(days=self.repeat_every_days)
+        return timedelta(days=1)
+
 
 class GalaxyKeyInput(ConfigOverrides):
     """Base of activity inputs that call Galaxy with the user's API key.
@@ -360,6 +368,9 @@ class PrepareRunInput(ConfigOverrides):
     )
     started_at: str = Field(
         ..., description="ISO 8601 start time, taken from the workflow clock."
+    )
+    galaxy_wait: timedelta = Field(
+        timedelta(days=1), description="Longest wait for one Galaxy invocation."
     )
     dry_run: bool
     max_records: int | None = None
