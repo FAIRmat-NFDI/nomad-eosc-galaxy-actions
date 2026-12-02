@@ -39,8 +39,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-# Version of the file layout (keys and their meaning). When it changes: bump
-# it and add the function that turns version n into n + 1 to UPGRADES[n].
+# Version of the state.json layout, separate from the package version (see
+# docs, "File versions"). On a layout change: bump it and add the n → n + 1
+# upgrade to UPGRADES[n].
 STATE_SCHEMA_VERSION = 3
 Upgrade = Callable[[dict[str, Any]], dict[str, Any]]
 

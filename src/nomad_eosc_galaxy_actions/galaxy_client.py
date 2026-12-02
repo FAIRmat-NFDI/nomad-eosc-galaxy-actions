@@ -134,10 +134,9 @@ def poll_invocation(
     paused and none is active: Galaxy never schedules the steps after a paused
     job's dynamic collection, so the invocation would wait forever.
 
-    outputs maps output names to Galaxy dataset IDs. They come from each
-    single-job step's outputs (keyed by the tool's output names), overridden by
-    the workflow's labelled outputs (`invocation["outputs"]`, and
-    `invocation["output_collections"]` with collection IDs).
+    `outputs` maps output names to Galaxy dataset or collection IDs: first the
+    tool outputs of each step with one job, then the workflow's labelled outputs, which
+    replace a tool output with the same name.
     """
     gi = get_instance(api_key, galaxy_url)
     invocation = gi.invocations.show_invocation(invocation_id)

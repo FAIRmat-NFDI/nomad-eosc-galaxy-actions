@@ -19,9 +19,9 @@ Once `COMPLETED`, a new entry appears in the same upload: the original spectrum'
 
 ## Harvest SPM datasets from Zenodo
 
-The **ZenodoHarvestAction** finds openly licensed SPM (scanning probe microscopy, e.g. STM, STS and AFM) datasets on Zenodo, converts their raw files to NeXus on Galaxy and stores each Zenodo dataset as a private NOMAD project, with one folder per record version. With `publish` on, it publishes these projects. It remembers what it has processed, so the next run only handles new files.
+The **ZenodoHarvestAction** finds openly licensed SPM (scanning probe microscopy, e.g. STM, STS and AFM) datasets on Zenodo, converts their raw files to NeXus on Galaxy and stores each Zenodo dataset as a private NOMAD project, with one folder per record version. If the form field `publish` is set to True, it also publishes these projects. It remembers what it has processed, so the next run only handles new files.
 
-The form fields are filled with this installation's harvest config (see [Worker settings](#worker-settings)), so a new or restarted run needs few inputs. The run uses the values in the form. If you empty a field, the Action uses the config's value. A list in the form replaces the config's list. To extend a list, add the new items to the shown ones.
+The form fields are filled with the harvest config of your NOMAD installation (see [Worker settings](#worker-settings)), so a new or restarted run needs few inputs. The run uses the values in the form. If you delete the value of a field, the Action uses the config's value. A list in the form replaces the config's list. To extend a list, add the new items to the shown ones.
 
 Start it from **Actions** in the main menu of the NOMAD user interface. No project needs to be selected.
 
@@ -30,9 +30,9 @@ Start it from **Actions** in the main menu of the NOMAD user interface. No proje
 | Field | Meaning |
 |---|---|
 | `dry_run` | Search, plan and convert, but create no NOMAD projects and keep the record of processed files unchanged. Off by default; turn it on for a first test. |
-| `publish` | Publish the projects that the run creates or updates. Off by default, and ignored in a dry run. Publishing cannot be undone. A project NOMAD refuses to publish (for example, after failed processing) stays private and is listed in the report. A published project takes no new files, so a later version of the same Zenodo record gets a new project with the same name. Your project `zenodo_harvest_state` is never published. |
+| `publish` | Publish the projects that the run creates or updates (see [Publish and assign a DOI](https://docs.nomad-lab.eu/howto/manage/gui/upload.html#publish-and-assign-a-doi){:target="_blank" rel="noopener"} in the NOMAD docs). Off by default, and ignored in a dry run. Publishing cannot be undone. A project NOMAD refuses to publish (for example, after failed processing) stays private and is listed in the report. It is not possible to add new files to a published project, so a later version of the same Zenodo record gets a new project with the same name. Your project `zenodo_harvest_state` is never published. |
 | `galaxy_url` | Galaxy server. If this is empty, the Action uses the harvest config's `galaxy_url`. If it is not the config's server, `galaxy_api_key` is required: the worker's key is only sent to the config's Galaxy. |
-| `galaxy_workflow_id` | ID of the harvest workflow in Galaxy. If this is empty, the Action uses the harvest config's `galaxy_workflow_id`. |
+| `galaxy_workflow_id` | ID of the harvest workflow in Galaxy. If this is empty, the Action uses the harvest config's `galaxy_workflow_id`. The Action sends the workflow inputs by their labels: `work list`, `use llm` and `llm model`. |
 | `zenodo_url` | Zenodo server, e.g. `https://sandbox.zenodo.org`. If this is empty, the Action uses the harvest config's `zenodo_url`. If it is not the config's server, the worker's `ZENODO_TOKEN` is not sent. |
 | `zenodo_request_delay` | Seconds between Zenodo requests. If this is empty or shorter than the harvest config's value, the Action uses the config's value. |
 | `zenodo_query` | Zenodo search query ([search syntax](https://help.zenodo.org/guides/search/){:target="_blank" rel="noopener"}). If this is empty, the Action uses the harvest config's `zenodo_query`. |
@@ -143,7 +143,19 @@ Each run writes `report.json` and `report.md` into its run folder (and a copy in
 
 ### Worker settings
 
-The harvest config ships with the Action in `actions/zenodo_harvest/config/harvest_config.json`. An installation can change some settings with its own file, named in the entry point's `harvest_config_path` in `nomad.yaml`. Only the keys in that file replace the shipped values; `schema_version` is optional there. Example: this file changes only the accepted licenses.
+The harvest config ships with the Action in [`actions/zenodo_harvest/config/harvest_config.json`](https://github.com/FAIRmat-NFDI/nomad-eosc-galaxy-actions/blob/develop/src/nomad_eosc_galaxy_actions/actions/zenodo_harvest/config/harvest_config.json){:target="_blank" rel="noopener"}. An installation can change some settings with its own file, named in the entry point's `harvest_config_path` in `nomad.yaml`:
+
+```yaml
+plugins:
+  entry_points:
+    options:
+      nomad_eosc_galaxy_actions.actions.zenodo_harvest:zenodo_harvest_action:
+        harvest_config_path: /app/config/harvest_config.json
+```
+
+On Kubernetes, put the same keys under `nomad.config` in the Helm values file (see [Deploy an Oasis with Kubernetes](https://docs.nomad-lab.eu/howto/oasis/deploy.html#kubernetes){:target="_blank" rel="noopener"}). The file must be readable by the NOMAD app and the worker.
+
+Only the keys in that file replace the shipped values; `schema_version` is optional there. Example: this file changes only the accepted licenses.
 
 ```json
 {"licenses": ["cc-zero"]}

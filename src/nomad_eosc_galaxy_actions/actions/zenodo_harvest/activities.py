@@ -121,8 +121,7 @@ REPORT_MARKDOWN_FILE = "report.md"
 # Folder of the state project with one subfolder per run, named by its start
 # time; NOMAD's file browser shows these files.
 REPORTS_FOLDER = "reports"
-# Labels of the harvest workflow's inputs. Sent by label, not step index:
-# saving the workflow in Galaxy's editor can change the step order.
+# Labels of the harvest workflow's inputs; each input is sent by its label.
 GALAXY_WORK_LIST_INPUT = "work list"
 GALAXY_USE_LLM_INPUT = "use llm"
 GALAXY_LLM_MODEL_INPUT = "llm model"

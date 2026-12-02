@@ -61,7 +61,7 @@ This plugin's code depends on some specifics of `pynxtools_peak_finding` and `XP
 - **Output parameter names**: `poll_invocation` (in `galaxy_client.py`) reads completed   job outputs by name and looks specifically for `output_nxs` (the annotated NeXus file) when deciding what to download. If the tool's `<data name="...">` output names ever change, this plugin needs updating too.
 - **The workflow's step layout**: `activities/find_peaks/activities.py` hardcodes step index `"0"` as the data-input step and `"1"` as the tool step, matching `Galaxy-Workflow-XPS_peak_finding.ga`'s current two-step layout. A workflow restructure (e.g. inserting a step before the tool) would need this updated.
 - **Only the tool step's `output_nxs` is marked as an explicit workflow output** (labeled `annotated_spectrum` in the workflow's `.ga` file's `workflow_outputs`), so `invocation['outputs']` carries that one label. `poll_invocation` doesn't rely on it, though: it reads each single-job step's outputs directly as the base, and merges `invocation['outputs']` on top -- so it keeps working unchanged regardless of which (if any) outputs a given workflow version declares.
-- **When a run has ended**: `poll_invocation` waits until the invocation is `scheduled` or `completed` and no job in its [job summary](https://docs.galaxyproject.org/en/master/api_doc.html){:target="_blank" rel="noopener"} can still change. A `paused` job counts as ended, because it waits for a user. If some jobs failed or are paused, the state is `partial`, and only outputs whose datasets are `ok` are returned.
+- **When a run has ended**: `poll_invocation` waits until the invocation is `scheduled` or `completed` and no job in its job summary (`GET /api/invocations/{invocation_id}/jobs_summary`, see the [Galaxy API docs](https://usegalaxy.org/api/docs){:target="_blank" rel="noopener"}) can still change. A `paused` job counts as ended, because it waits for a user. If some jobs failed or are paused, the state is `partial`, and only outputs whose datasets are `ok` are returned.
 
 ### Handling secrets
 
@@ -82,6 +82,8 @@ This plugin invokes the *workflow*, not the tool directly, even though today the
 ## File versions of `zenodo_harvest`
 
 Every file the `zenodo_harvest` Action reads or writes carries a `schema_version`: the version of the file's layout (its keys and their meaning), not of its values. The version is bumped when a key is renamed, removed or changes meaning. The constants in the code are the source of truth.
+
+This version is separate from the package version. A file written by one release, such as `state.json`, is read again by later releases. So the file carries its own layout version, and a release that does not change the layout keeps it.
 
 **Read again and upgraded when old.** These files outlive a plugin update, so older versions are upgraded in memory on load; the file itself is never rewritten.
 
