@@ -51,9 +51,12 @@ with workflow.unsafe.imports_passed_through():
         ZenodoHarvestWorkflowInput,
     )
 
-# Galaxy may need hours for large archives; check once a minute for a day.
-GALAXY_POLL_INTERVAL = timedelta(minutes=1)
-GALAXY_MAX_POLLS = 24 * 60
+# Wait between polls: doubles from the first value up to the last, so a short
+# run is seen soon and a long one is not polled every minute.
+GALAXY_FIRST_POLL_INTERVAL = timedelta(seconds=30)
+GALAXY_MAX_POLL_INTERVAL = timedelta(minutes=10)
+# One poll; the last one also collects the outputs, which takes longer.
+GALAXY_POLL_TIMEOUT = timedelta(minutes=5)
 # Polls in a row with paused and no active jobs before a run counts as stuck and is
 # cancelled; a short gap between two steps looks the same for a moment.
 GALAXY_STUCK_POLLS = 10
@@ -127,6 +130,7 @@ class ZenodoHarvestWorkflow:
                 run_id=run_id,
                 run_folder=run_folder,
                 started_at=workflow.now().isoformat(),
+                galaxy_wait=data.galaxy_wait(),
                 dry_run=data.dry_run,
                 max_records=data.max_records,
                 zenodo_record_ids=data.zenodo_record_ids,
@@ -377,12 +381,14 @@ class ZenodoHarvestWorkflow:
             galaxy_api_key=galaxy_api_key,
             **data.config_overrides(),
         )
+        deadline = workflow.now() + data.galaxy_wait()
+        interval = GALAXY_FIRST_POLL_INTERVAL
         stuck_polls = 0
-        for _ in range(GALAXY_MAX_POLLS):
+        while True:
             polled = await workflow.execute_activity(
                 poll_galaxy,
                 poll_input,
-                start_to_close_timeout=timedelta(seconds=60),
+                start_to_close_timeout=GALAXY_POLL_TIMEOUT,
                 retry_policy=retry_policy,
             )
             if polled.done:
@@ -400,11 +406,12 @@ class ZenodoHarvestWorkflow:
                     f"Galaxy invocation {started.invocation_id} stopped on paused jobs "
                     f"and was cancelled; see history {started.history_id}"
                 )
-            await workflow.sleep(GALAXY_POLL_INTERVAL)
-        else:
-            raise ApplicationError(
-                f"Timed out waiting for Galaxy invocation {started.invocation_id}"
-            )
+            if workflow.now() >= deadline:
+                raise ApplicationError(
+                    f"Timed out waiting for Galaxy invocation {started.invocation_id}"
+                )
+            await workflow.sleep(interval)
+            interval = min(interval * 2, GALAXY_MAX_POLL_INTERVAL)
         if polled.state not in ("ok", "partial"):
             raise ApplicationError(
                 f"Galaxy invocation {started.invocation_id} ended in state "

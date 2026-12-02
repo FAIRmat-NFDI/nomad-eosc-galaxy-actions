@@ -330,6 +330,25 @@ def test_stale_mark_is_taken_over(tmp_path):
     assert json.loads((tmp_path / ACTIVE_RUN_FILE).read_text())["run_id"] == "run-2"
 
 
+def test_mark_holds_for_its_own_max_age(tmp_path):
+    acquire_run(tmp_path, "run-1", now=T0, max_age=8 * DAY)  # a weekly run
+
+    # The caller's shorter max_age does not end run-1's mark early.
+    with pytest.raises(RunLockedError, match="run-1"):
+        acquire_run(tmp_path, "run-2", now=T0 + 3 * DAY, max_age=DAY)
+    acquire_run(tmp_path, "run-2", now=T0 + 8 * DAY, max_age=DAY)
+
+
+def test_mark_without_expiry_uses_max_age(tmp_path):
+    # A mark written before marks had `expires_at`.
+    mark = {"run_id": "run-1", "started_at": T0.isoformat()}
+    (tmp_path / ACTIVE_RUN_FILE).write_text(json.dumps(mark))
+
+    with pytest.raises(RunLockedError, match="run-1"):
+        acquire_run(tmp_path, "run-2", now=T0 + DAY / 2, max_age=DAY)
+    acquire_run(tmp_path, "run-2", now=T0 + DAY, max_age=DAY)
+
+
 def test_release_keeps_another_runs_mark(tmp_path):
     assert release_run(tmp_path, "run-1") is False  # nothing to release
     acquire_run(tmp_path, "run-1", now=T0, max_age=DAY)

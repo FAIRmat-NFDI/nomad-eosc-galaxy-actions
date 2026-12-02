@@ -103,9 +103,9 @@ STATE_FILE = "state.json"
 # the local state file is only its working copy.
 STATE_PROJECT = "zenodo_harvest_state"
 CHECKSUM_INDEX_FILE = "checksum_index.json"
-# Longer than any run (Galaxy is polled for at most a day), so an older mark
-# of an active run is from a run that ended without removing it.
-RUN_MAX_AGE = timedelta(days=2)
+# Added to the run's Galaxy wait to give how long its active-run mark holds; an
+# older mark is from a run that ended without removing it.
+RUN_MARK_MARGIN = timedelta(days=1)
 # NOMAD user IDs are UUIDs; anything else must not become a folder name.
 USER_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # Each batch of records has its own folder in the run folder: batch-001, ...
@@ -327,7 +327,7 @@ def prepare_run(data: PrepareRunInput) -> PrepareRunResult:
             _user_dir(harvest_config, data.user_id),
             data.run_id,
             now=datetime.now(timezone.utc),
-            max_age=RUN_MAX_AGE,
+            max_age=data.galaxy_wait + RUN_MARK_MARGIN,
         )
     except RunLockedError as error:
         raise ApplicationError(

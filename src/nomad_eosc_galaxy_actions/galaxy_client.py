@@ -44,8 +44,15 @@ _ENDED_INVOCATION_STATES = {"scheduled", "completed"}
 _FAILED_INVOCATION_STATES = {"failed", "cancelled"}
 
 
+# Seconds to wait for a Galaxy response, so a hung request fails instead of
+# blocking until Temporal cancels the activity.
+REQUEST_TIMEOUT = 60
+
+
 def get_instance(api_key: str, galaxy_url: str = GALAXY_URL) -> GalaxyInstance:
-    return GalaxyInstance(url=galaxy_url, key=api_key)
+    gi = GalaxyInstance(url=galaxy_url, key=api_key)
+    gi.timeout = REQUEST_TIMEOUT  # GalaxyInstance does not take it as an argument
+    return gi
 
 
 def upload_and_invoke(  # noqa: PLR0913

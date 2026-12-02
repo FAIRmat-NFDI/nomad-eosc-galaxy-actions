@@ -210,6 +210,22 @@ def test_one_record_per_work_list_is_prefilled():
     assert data.records_per_work_list is None  # empty: all records in one
 
 
+@pytest.mark.parametrize(
+    ("repeat_every_days", "max_runs", "days"),
+    [
+        (7, 2, 7),  # a weekly series waits up to a week
+        (7, None, 7),  # runs until stopped
+        (7, 1, 1),  # one run, like no repeat
+        (None, 2, 1),  # no repeat
+    ],
+)
+def test_galaxy_wait_follows_the_repeat_interval(repeat_every_days, max_runs, days):
+    data = ZenodoHarvestWorkflowInput(
+        user_id="u1", repeat_every_days=repeat_every_days, max_runs=max_runs
+    )
+    assert data.galaxy_wait() == timedelta(days=days)
+
+
 def test_run_number_is_not_in_the_form():
     schema = ZenodoHarvestWorkflowInput.model_json_schema()
 
@@ -252,6 +268,17 @@ def test_state_dir_from_the_harvest_config(tmp_path, actions_fs, harvest_config_
 
     assert (state_dir / "users" / "u1" / ACTIVE_RUN_FILE).is_file()
     assert not (actions_fs / "artifacts" / STATE_DIR).exists()
+
+
+def test_prepare_run_marks_the_run_for_its_galaxy_wait(actions_fs, harvest_config_file):
+    _prepare(galaxy_wait=timedelta(days=7))
+
+    (path,) = actions_fs.rglob(ACTIVE_RUN_FILE)
+    mark = json.loads(path.read_text())
+    held = datetime.fromisoformat(mark["expires_at"]) - datetime.fromisoformat(
+        mark["started_at"]
+    )
+    assert held == timedelta(days=8)  # the wait plus one day
 
 
 def test_write_candidates(tmp_path):
@@ -1835,6 +1862,21 @@ async def test_workflow_waits_through_a_short_stuck_gap(
 
     assert not fake_galaxy.cancelled
     assert result["nomad"]["created"] == [RECORD]
+
+
+@pytest.mark.asyncio
+async def test_workflow_stops_waiting_for_galaxy_after_a_day(actions_fs, galaxy_config):
+    galaxy_config.invocation_states = ["ready"]  # never ends
+    galaxy_config.job_states = ["running"]
+
+    with pytest.raises(WorkflowFailureError) as error:
+        await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", max_records=1)
+
+    assert "Timed out waiting for Galaxy invocation inv-1" in str(error.value.cause)
+    # 30 s doubling to 10 min: 5 short waits, then one poll per 10 min for a day.
+    summary = ("GET", "/api/invocations/inv-1/jobs_summary")
+    polls = galaxy_config.requests.count(summary)
+    assert 140 < polls < 160  # noqa: PLR2004  (was 1440 at one poll per minute)
 
 
 @pytest.mark.asyncio
