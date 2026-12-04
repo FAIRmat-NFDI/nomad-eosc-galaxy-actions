@@ -18,6 +18,7 @@ re-imported on every run; `scripts/import_workflow.py` does that one-time step.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -25,19 +26,34 @@ from bioblend.galaxy import GalaxyInstance
 
 GALAXY_URL = "https://usegalaxy.eu"
 
-_TERMINAL_ERROR_JOB_STATES = {
-    "error",
-    "failed",
-    "deleted",
+# Job states that can still change, as in Planemo's `NON_TERMINAL_JOB_STATES`.
+# `paused` is not one: a paused job waits for a user and never starts by itself.
+_ACTIVE_JOB_STATES = {
+    "new",
+    "ready",
+    "resubmitted",
+    "upload",
+    "waiting",
+    "queued",
+    "running",
     "deleting",
-    "stopped",
     "stopping",
-    "paused",
 }
+_SUCCESS_JOB_STATES = {"ok", "skipped"}
+# `completed` (Galaxy 26.1+): every job has ended. Older Galaxy stops at `scheduled`.
+_ENDED_INVOCATION_STATES = {"scheduled", "completed"}
+_FAILED_INVOCATION_STATES = {"failed", "cancelled"}
+
+
+# Seconds to wait for a Galaxy response, so a hung request fails instead of
+# blocking until Temporal cancels the activity.
+REQUEST_TIMEOUT = 60
 
 
 def get_instance(api_key: str, galaxy_url: str = GALAXY_URL) -> GalaxyInstance:
-    return GalaxyInstance(url=galaxy_url, key=api_key)
+    gi = GalaxyInstance(url=galaxy_url, key=api_key)
+    gi.timeout = REQUEST_TIMEOUT  # GalaxyInstance does not take it as an argument
+    return gi
 
 
 def upload_and_invoke(  # noqa: PLR0913
@@ -49,6 +65,7 @@ def upload_and_invoke(  # noqa: PLR0913
     workflow_input_step: str = "0",
     tool_params: dict[str, dict[str, Any]] | None = None,
     parameter_inputs: dict[str, Any] | None = None,
+    inputs_by: str = "step_index",
     history_name: str | None = None,
     galaxy_url: str = GALAXY_URL,
 ) -> dict[str, str]:
@@ -61,12 +78,14 @@ def upload_and_invoke(  # noqa: PLR0913
             auto-detection ('auto') — pass the specific datatype explicitly
             when auto-detection can't be relied on (see the design doc's note
             on the `nxxps` sniffer bug for why XPS callers should).
-        workflow_input_step: step index of the workflow's data-input step.
+        workflow_input_step: the workflow's data-input step, as `inputs_by` says.
         tool_params: `{step_index: {param_name: value, ...}, ...}`, forwarded
             to `invoke_workflow`'s `params` as-is — shape depends entirely on
             the target tool(s)' own parameters.
-        parameter_inputs: `{step_index: value}` for the workflow's parameter
+        parameter_inputs: `{step: value}` for the workflow's parameter
             inputs (text, boolean, ...); unset ones keep their default.
+        inputs_by: how Galaxy finds the input steps: `step_index`, or `name`
+            for the step labels, which stay when the workflow is edited.
         history_name: defaults to the uploaded file's stem if not given.
 
     Returns:
@@ -93,7 +112,7 @@ def upload_and_invoke(  # noqa: PLR0913
         },
         params=tool_params,
         history_id=history["id"],
-        inputs_by="step_index",
+        inputs_by=inputs_by,
     )
     return {"history_id": history["id"], "invocation_id": invocation["id"]}
 
@@ -101,43 +120,126 @@ def upload_and_invoke(  # noqa: PLR0913
 def poll_invocation(
     api_key: str, invocation_id: str, galaxy_url: str = GALAXY_URL
 ) -> dict[str, Any]:
+    """Check an invocation's status once and, when it ended well, collect its outputs.
+
+    Returns `invocation_status` plus "outputs" (None unless `state` is `ok` or
+    `partial`; see `invocation_outputs`).
+    """
+    gi = get_instance(api_key, galaxy_url)
+    status, invocation = _status(gi, invocation_id)
+    outputs = None
+    if status["state"] in ("ok", "partial"):
+        outputs = _outputs(gi, invocation, partial=status["state"] == "partial")
+    return status | {"outputs": outputs}
+
+
+def invocation_status(
+    api_key: str, invocation_id: str, galaxy_url: str = GALAXY_URL
+) -> dict[str, Any]:
     """Check an invocation's status once (no sleeping; that's the caller's job).
 
-    Returns {"done": bool, "state": str, "outputs": dict[str, str] | None}.
-    outputs maps output names to Galaxy dataset IDs. It is populated only
-    when the invocation is complete and all jobs succeeded.
+    Two quick API calls. Returns {"done": bool, "state": str}. The run is done
+    when Galaxy has created all jobs and none can still change (see
+    `_ACTIVE_JOB_STATES`). `state` is then:
 
-    Outputs are collected from two sources and merged:
+    * `ok`: every job ended `ok` or `skipped`.
+    * `partial`: some jobs failed or are paused.
+    * `error`: the invocation itself failed or was cancelled.
 
-    * Each job's own outputs, keyed by the tool's output parameter names.
-    * invocation["outputs"], keyed by labels declared as workflow outputs
-    via workflow_outputs in the .ga file. These override job outputs
-    with the same name. Labelled collection outputs (invocation
-    ["output_collections"]) are added the same way, with collection IDs.
+    While Galaxy still schedules (not done), `state` is `stuck` if jobs are
+    paused and none is active: Galaxy never schedules the steps after a paused
+    job's dynamic collection, so the invocation would wait forever.
+    """
+    return _status(get_instance(api_key, galaxy_url), invocation_id)[0]
+
+
+def invocation_outputs(
+    api_key: str,
+    invocation_id: str,
+    *,
+    partial: bool,
+    names: Collection[str] | None = None,
+    galaxy_url: str = GALAXY_URL,
+) -> dict[str, str]:
+    """Output names → Galaxy dataset or collection IDs of an ended invocation.
+
+    One API call per step with one job, and with `partial` one per output:
+    first the tool outputs of each step with one job, then the workflow's
+    labelled outputs, which replace a tool output with the same name. With
+    `partial`, only outputs that are `ok` are kept, so a step that never ran has none.
+    With `names`, only these outputs are returned and checked.
     """
     gi = get_instance(api_key, galaxy_url)
     invocation = gi.invocations.show_invocation(invocation_id)
+    return _outputs(gi, invocation, partial=partial, names=names)
 
-    job_ids = [step["job_id"] for step in invocation["steps"] if step.get("job_id")]
-    if not job_ids:
-        return {"done": False, "state": invocation["state"], "outputs": None}
 
-    jobs = [gi.jobs.show_job(job_id) for job_id in job_ids]
-    states = {job["state"] for job in jobs}
+def _status(
+    gi: GalaxyInstance, invocation_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """`invocation_status` and the invocation it read."""
+    invocation = gi.invocations.show_invocation(invocation_id)
+    if invocation["state"] in _FAILED_INVOCATION_STATES:
+        return {"done": True, "state": "error"}, invocation
+    # The job summary counts all jobs, also those of mapped steps (no `job_id`).
+    states = set(gi.invocations.get_invocation_summary(invocation_id)["states"])
+    if invocation["state"] not in _ENDED_INVOCATION_STATES:  # still scheduling
+        stuck = "paused" in states and not states & _ACTIVE_JOB_STATES
+        state = "stuck" if stuck else invocation["state"]
+        return {"done": False, "state": state}, invocation
+    if invocation["state"] == "scheduled" and (
+        not states or states & _ACTIVE_JOB_STATES
+    ):
+        return {"done": False, "state": "running"}, invocation
+    state = "ok" if states <= _SUCCESS_JOB_STATES else "partial"
+    return {"done": True, "state": state}, invocation
 
-    if states & _TERMINAL_ERROR_JOB_STATES:
-        return {"done": True, "state": "error", "outputs": None}
-    if states != {"ok"}:
-        return {"done": False, "state": "running", "outputs": None}
 
+def _outputs(
+    gi: GalaxyInstance,
+    invocation: dict[str, Any],
+    *,
+    partial: bool,
+    names: Collection[str] | None = None,
+) -> dict[str, str]:
+    """`invocation_outputs` of an invocation already read."""
     outputs: dict[str, str] = {}
-    for job in jobs:
-        outputs.update({name: ref["id"] for name, ref in job["outputs"].items()})
-    for key in ("outputs", "output_collections"):
-        outputs.update(
-            {name: ref["id"] for name, ref in invocation.get(key, {}).items()}
-        )
-    return {"done": True, "state": "ok", "outputs": outputs}
+    for step in invocation["steps"]:
+        if step.get("job_id"):
+            job = gi.jobs.show_job(step["job_id"])
+            outputs.update({name: ref["id"] for name, ref in job["outputs"].items()})
+    outputs.update(
+        {name: ref["id"] for name, ref in invocation.get("outputs", {}).items()}
+    )
+    collections = {
+        name: ref["id"]
+        for name, ref in invocation.get("output_collections", {}).items()
+    }
+    if names is not None:
+        # A large run has one tool output per raw file; checking them all takes minutes.
+        outputs = {name: id_ for name, id_ in outputs.items() if name in names}
+        collections = {name: id_ for name, id_ in collections.items() if name in names}
+    if not partial:
+        return outputs | collections
+
+    # Galaxy creates the outputs of paused steps too, so keep only finished ones.
+    outputs = {
+        name: dataset_id
+        for name, dataset_id in outputs.items()
+        if gi.datasets.show_dataset(dataset_id)["state"] == "ok"
+    }
+    for name, collection_id in collections.items():
+        collection = gi.dataset_collections.show_dataset_collection(collection_id)
+        if collection.get("populated_state") == "ok":
+            outputs[name] = collection_id
+    return outputs
+
+
+def cancel_invocation(
+    api_key: str, invocation_id: str, galaxy_url: str = GALAXY_URL
+) -> None:
+    """Cancel an invocation; Galaxy also stops its paused and waiting jobs."""
+    get_instance(api_key, galaxy_url).invocations.cancel_invocation(invocation_id)
 
 
 def collection_elements(

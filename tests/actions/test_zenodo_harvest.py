@@ -44,8 +44,9 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
     STATE_FILE,
     STATE_PROJECT,
     WORK_LIST_FILE,
-    ZENODO_HARVEST_ACTION,
     build_work_list,
+    cancel_galaxy,
+    collect_galaxy_outputs,
     create_projects,
     email_report,
     fetch_manifest,
@@ -55,6 +56,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
     poll_galaxy,
     prepare_batch,
     prepare_run,
+    publish_projects,
     report_folder,
     run_galaxy,
     search_zenodo,
@@ -65,10 +67,14 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.harvest_config import (
     DEFAULT_HARVEST_CONFIG,
+    ZENODO_HARVEST_ACTION,
     HarvestConfig,
+    installation_config,
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     BuildWorkListInput,
+    CollectGalaxyOutputsInput,
+    ConfigOverrides,
     CreateProjectsInput,
     EmailReportInput,
     FetchManifestInput,
@@ -76,6 +82,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     FinishRunInput,
     MergeStateInput,
     PollGalaxyInput,
+    PrepareBatchInput,
     PrepareRunInput,
     RunGalaxyInput,
     SearchZenodoInput,
@@ -97,6 +104,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.work_list import (
     WORK_LIST_SCHEMA_VERSION,
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.workflows import (
+    GALAXY_STUCK_POLLS,
     ZenodoHarvestWorkflow,
 )
 
@@ -156,8 +164,31 @@ def test_workflow_input_rejects_non_positive_numbers(field, value):
         ZenodoHarvestWorkflowInput(user_id="u1", **{field: value})
 
 
-def test_workflow_input_defaults_to_dry_run():
-    assert ZenodoHarvestWorkflowInput(user_id="u1").dry_run is True
+@pytest.mark.parametrize("name", ["allow_duplicate_files", "allow_duplicate_projects"])
+def test_duplicate_files_flag_also_loads_its_old_name(name):
+    """Inputs saved before the rename still work."""
+    data = {"user_id": "u1", "run_dir": "r", "run_id": "r", name: True}
+
+    assert ZenodoHarvestWorkflowInput(
+        user_id="u1", **{name: True}
+    ).allow_duplicate_files
+    assert BuildWorkListInput(**data).allow_duplicate_files
+    assert PrepareBatchInput(folder="b", record_ids=[], **data).allow_duplicate_files
+
+
+def test_duplicate_files_flag_is_shown_with_its_new_name():
+    properties = ZenodoHarvestWorkflowInput.model_json_schema()["properties"]
+
+    assert "allow_duplicate_files" in properties
+    assert "allow_duplicate_projects" not in properties
+
+
+def test_workflow_input_is_no_dry_run_by_default():
+    assert ZenodoHarvestWorkflowInput(user_id="u1").dry_run is False
+
+
+def test_workflow_input_does_not_publish_by_default():
+    assert ZenodoHarvestWorkflowInput(user_id="u1").publish is False
 
 
 def test_secrets_are_hidden_in_the_form_and_the_model():
@@ -179,6 +210,22 @@ def test_one_record_per_work_list_is_prefilled():
     assert schema["records_per_work_list"]["default"] == 1
     data = ZenodoHarvestWorkflowInput(user_id="u1", records_per_work_list=None)
     assert data.records_per_work_list is None  # empty: all records in one
+
+
+@pytest.mark.parametrize(
+    ("repeat_every_days", "max_runs", "days"),
+    [
+        (7, 2, 7),  # a weekly series waits up to a week
+        (7, None, 7),  # runs until stopped
+        (7, 1, 3),  # one run, like no repeat
+        (None, 2, 3),  # no repeat
+    ],
+)
+def test_galaxy_wait_follows_the_repeat_interval(repeat_every_days, max_runs, days):
+    data = ZenodoHarvestWorkflowInput(
+        user_id="u1", repeat_every_days=repeat_every_days, max_runs=max_runs
+    )
+    assert data.galaxy_wait() == timedelta(days=days)
 
 
 def test_run_number_is_not_in_the_form():
@@ -223,6 +270,17 @@ def test_state_dir_from_the_harvest_config(tmp_path, actions_fs, harvest_config_
 
     assert (state_dir / "users" / "u1" / ACTIVE_RUN_FILE).is_file()
     assert not (actions_fs / "artifacts" / STATE_DIR).exists()
+
+
+def test_prepare_run_marks_the_run_for_its_galaxy_wait(actions_fs, harvest_config_file):
+    _prepare(galaxy_wait=timedelta(days=7))
+
+    (path,) = actions_fs.rglob(ACTIVE_RUN_FILE)
+    mark = json.loads(path.read_text())
+    held = datetime.fromisoformat(mark["expires_at"]) - datetime.fromisoformat(
+        mark["started_at"]
+    )
+    assert held == timedelta(days=8)  # the wait plus one day
 
 
 def test_write_candidates(tmp_path):
@@ -306,14 +364,26 @@ ALL_ACTIVITIES = [
     prepare_batch,
     run_galaxy,
     poll_galaxy,
+    collect_galaxy_outputs,
+    cancel_galaxy,
     fetch_manifest,
     fetch_projects,
     create_projects,
     merge_state,
+    publish_projects,
     write_report,
     email_report,
     finish_run,
 ]
+
+
+def _workflow_input(**inputs) -> ZenodoHarvestWorkflowInput:
+    """The form as NOMAD shows it for the test installation, with `inputs` changed."""
+    config = installation_config()
+    shown = {
+        name: getattr(config, name) or None for name in ConfigOverrides.model_fields
+    }
+    return ZenodoHarvestWorkflowInput(user_id="u1", **(shown | inputs))
 
 
 async def _run_workflow(
@@ -334,9 +404,7 @@ async def _run_workflow(
         ):
             return await env.client.execute_workflow(
                 ZenodoHarvestWorkflow.run,
-                ZenodoHarvestWorkflowInput(
-                    user_id="u1", max_records=max_records, dry_run=dry_run, **inputs
-                ),
+                _workflow_input(max_records=max_records, dry_run=dry_run, **inputs),
                 id=workflow_id,
                 task_queue=task_queue,
             )
@@ -387,6 +455,11 @@ def test_worker_token_is_not_sent_to_the_form_zenodo(
     tmp_path, fake_zenodo, harvest_config_file, monkeypatch
 ):
     monkeypatch.setenv("ZENODO_TOKEN", "worker-token")
+    # The config names another Zenodo; the form's one gets no worker token.
+    content = json.loads(harvest_config_file.read_text())
+    harvest_config_file.write_text(
+        json.dumps(content | {"zenodo_url": "https://zenodo.org"})
+    )
 
     ActivityEnvironment().run(
         search_zenodo,
@@ -597,11 +670,12 @@ def test_run_galaxy_activity(tmp_path, galaxy_config):
     assert galaxy_config.uploaded == path.read_bytes()
     assert galaxy_config.history_payload["name"] == "zenodo-harvest-run-1"
     payload = galaxy_config.invocation_payload
-    # Work list, LLM on (default) and the config's model.
+    # Work list, LLM on (default) and the config's model, by label.
+    assert payload["inputs_by"] == "name"
     assert payload["inputs"] == {
-        "0": {"src": "hda", "id": "in-1"},
-        "2": True,
-        "3": "mistral-medium-3.5-e-infra.cz",
+        "work list": {"src": "hda", "id": "in-1"},
+        "use llm": True,
+        "llm model": "mistral-medium-3.5-e-infra.cz",
     }
     assert result.llm == "mistral-medium-3.5-e-infra.cz"
     assert ("POST", "/api/workflows/wf-1/invocations") in galaxy_config.requests
@@ -617,15 +691,17 @@ def _run_galaxy_llm(**form) -> tuple:
 
 
 def _parameter_inputs(galaxy) -> dict:
-    return {k: v for k, v in galaxy.invocation_payload["inputs"].items() if k != "0"}
+    return {
+        k: v for k, v in galaxy.invocation_payload["inputs"].items() if k != "work list"
+    }
 
 
 def test_llm_model_from_the_form(tmp_path, galaxy_config):
     _, llm = _run_galaxy_llm(run_dir=tmp_path, llm_model="gemma-3-27b-llmlb-freiburg")
 
     assert _parameter_inputs(galaxy_config) == {
-        "2": True,
-        "3": "gemma-3-27b-llmlb-freiburg",
+        "use llm": True,
+        "llm model": "gemma-3-27b-llmlb-freiburg",
     }
     assert llm == "gemma-3-27b-llmlb-freiburg"
 
@@ -633,7 +709,7 @@ def test_llm_model_from_the_form(tmp_path, galaxy_config):
 def test_llm_off_in_the_form(tmp_path, galaxy_config):
     _, llm = _run_galaxy_llm(run_dir=tmp_path, use_llm=False)
 
-    assert _parameter_inputs(galaxy_config) == {"2": False}
+    assert _parameter_inputs(galaxy_config) == {"use llm": False}
     assert llm == "off (form)"
 
 
@@ -643,7 +719,10 @@ def test_empty_form_model_uses_the_config(tmp_path, galaxy_config, harvest_confi
 
     _, llm = _run_galaxy_llm(run_dir=tmp_path, llm_model="")
 
-    assert _parameter_inputs(galaxy_config) == {"2": True, "3": "config-model"}
+    assert _parameter_inputs(galaxy_config) == {
+        "use llm": True,
+        "llm model": "config-model",
+    }
     assert llm == "config-model"
 
 
@@ -651,7 +730,10 @@ def test_model_is_sent_without_a_check(tmp_path, galaxy_config):
     # The Action does not ask Galaxy for its models; LLM Hub falls back itself.
     _, llm = _run_galaxy_llm(run_dir=tmp_path, llm_model="no-such-model")
 
-    assert _parameter_inputs(galaxy_config) == {"2": True, "3": "no-such-model"}
+    assert _parameter_inputs(galaxy_config) == {
+        "use llm": True,
+        "llm model": "no-such-model",
+    }
     assert llm == "no-such-model"
     assert not [r for r in galaxy_config.requests if r[1].endswith("/build")]
 
@@ -668,8 +750,15 @@ def test_galaxy_needs_api_key(tmp_path, galaxy_config, monkeypatch):
     assert galaxy_config.requests == []
 
 
-def test_worker_key_is_not_sent_to_the_form_galaxy(tmp_path, galaxy_config):
+def test_worker_key_is_not_sent_to_the_form_galaxy(
+    tmp_path, galaxy_config, harvest_config_file
+):
     path = _work_list(tmp_path)
+    # The config names another Galaxy; the form's one gets no worker key.
+    content = json.loads(harvest_config_file.read_text())
+    harvest_config_file.write_text(
+        json.dumps(content | {"galaxy_url": "https://usegalaxy.eu"})
+    )
 
     with pytest.raises(ApplicationError, match="only sent to the harvest config"):
         ActivityEnvironment().run(
@@ -697,21 +786,131 @@ def test_galaxy_key_from_the_form_wins(tmp_path, galaxy_config):
 @pytest.mark.parametrize(
     "case",
     [
-        (["running"], False, "running", None),
-        (["ok"], True, "ok", "out-1"),
-        (["error"], True, "error", None),
+        # The bug: the known jobs are `ok`, but Galaxy is still making jobs.
+        ("ready", "ok", False, "ready", None),
+        ("new", "ok", False, "new", None),
+        ("scheduled", "running", False, "running", None),
+        ("scheduled", {"ok": 2, "queued": 25}, False, "running", None),
+        ("scheduled", {}, False, "running", None),
+        ("scheduled", "ok", True, "ok", "out-1"),
+        ("scheduled", {"ok": 3, "skipped": 1}, True, "ok", "out-1"),
+        ("completed", "ok", True, "ok", "out-1"),
+        ("completed", {}, True, "ok", "out-1"),
+        # Failed and paused jobs end the run too.
+        ("scheduled", {"ok": 2, "error": 1, "paused": 4}, True, "partial", "out-1"),
+        ("completed", "paused", True, "partial", "out-1"),
+        ("failed", "ok", True, "error", None),
+        ("cancelled", "running", True, "error", None),
+        ("cancelling", "running", False, "cancelling", None),
+        # Paused jobs while scheduling: stuck, unless a job is still active.
+        ("ready", {"ok": 24, "error": 59, "paused": 59}, False, "stuck", None),
+        ("ready", {"paused": 3, "running": 1}, False, "ready", None),
+        ("ready", {"ok": 3, "error": 1}, False, "ready", None),
     ],
 )
 def test_poll_galaxy_activity(galaxy_config, case):
-    job_states, done, state, manifest_id = case
-    galaxy_config.job_states = job_states
+    invocation_state, job_states, done, state, manifest_id = case
+    galaxy_config.invocation_states = [invocation_state]
+    galaxy_config.job_states = [job_states]
 
     result = ActivityEnvironment().run(
         poll_galaxy, PollGalaxyInput(invocation_id="inv-1")
     )
 
     assert (result.done, result.state) == (done, state)
-    assert (result.outputs or {}).get("manifest") == manifest_id
+    if manifest_id:  # an ended run: its outputs can be collected
+        outputs = _collect(partial=state == "partial")
+        assert outputs["manifest"] == manifest_id
+
+
+def _collect(partial: bool, names: list[str] | None = None) -> dict[str, str]:
+    return (
+        ActivityEnvironment()
+        .run(
+            collect_galaxy_outputs,
+            CollectGalaxyOutputsInput(
+                invocation_id="inv-1", partial=partial, names=names
+            ),
+        )
+        .outputs
+    )
+
+
+def test_poll_galaxy_only_checks_the_status(galaxy_config):
+    """A poll stays quick: no job or dataset requests, even when the run ended."""
+    galaxy_config.job_states = [{"ok": 2, "error": 1}]
+
+    result = ActivityEnvironment().run(
+        poll_galaxy, PollGalaxyInput(invocation_id="inv-1")
+    )
+
+    assert (result.done, result.state) == (True, "partial")
+    assert [path for _, path in galaxy_config.requests] == [
+        "/api/invocations/inv-1",
+        "/api/invocations/inv-1/jobs_summary",
+    ]
+
+
+def test_poll_galaxy_waits_until_all_jobs_exist(galaxy_config):
+    galaxy_config.invocation_states = ["ready", "scheduled", "scheduled"]
+    galaxy_config.job_states = [{"ok": 2}, {"ok": 2, "running": 26}, {"ok": 28}]
+
+    polls = [
+        ActivityEnvironment().run(poll_galaxy, PollGalaxyInput(invocation_id="inv-1"))
+        for _ in range(3)
+    ]
+
+    assert [(p.done, p.state) for p in polls] == [
+        (False, "ready"),
+        (False, "running"),
+        (True, "ok"),
+    ]
+
+
+def test_collect_galaxy_outputs_keeps_only_finished_ones(galaxy_config):
+    """Galaxy makes the outputs of a paused step; they are left out."""
+    galaxy_config.job_states = [{"ok": 2, "error": 1, "paused": 1}]
+    galaxy_config.invocation_outputs |= {"results": {"id": "out-2", "src": "hda"}}
+    galaxy_config.invocation_collections = {"projects": {"id": "coll-1"}}
+    galaxy_config.dataset_states = {"out-2": "paused"}
+    galaxy_config.collection_states = {"coll-1": "new"}
+
+    assert _collect(partial=True) == {"manifest": "out-1", "out_file1": "out-1"}
+
+
+@pytest.mark.parametrize("partial", [True, False])
+def test_collect_galaxy_outputs_checks_only_the_named_ones(galaxy_config, partial):
+    """A large run has one tool output per raw file; only the used ones are read."""
+    galaxy_config.job_states = [{"ok": 5, "error": 1}]
+    galaxy_config.invocation_outputs |= {"summary": {"id": "out-2", "src": "hda"}}
+    galaxy_config.invocation_collections = {
+        "projects": {"id": "coll-1"},
+        "logs": {"id": "coll-2"},
+    }
+
+    outputs = _collect(partial=partial, names=["manifest", "results", "projects"])
+
+    assert outputs == {"manifest": "out-1", "projects": "coll-1"}
+    read = [path for _, path in galaxy_config.requests]
+    assert "/api/datasets/out-2" not in read
+    assert not any(path.startswith("/api/dataset_collections/coll-2") for path in read)
+
+
+def test_collect_galaxy_outputs_without_names_returns_all(galaxy_config):
+    galaxy_config.invocation_outputs |= {"summary": {"id": "out-2", "src": "hda"}}
+
+    assert _collect(partial=False) == {
+        "manifest": "out-1",
+        "out_file1": "out-1",
+        "summary": "out-2",
+    }
+
+
+def test_collect_galaxy_outputs_keeps_finished_collections(galaxy_config):
+    galaxy_config.job_states = [{"ok": 5, "error": 1}]
+    galaxy_config.invocation_collections = {"projects": {"id": "coll-1"}}
+
+    assert _collect(partial=True)["projects"] == "coll-1"
 
 
 def _fetch(run_dir: Path, results_dataset_id: str | None = None):
@@ -1152,7 +1351,8 @@ async def test_workflow_galaxy_round_trip(actions_fs, galaxy_config):
         manifest = json.loads(Path(batch["galaxy"]["manifest_path"]).read_text())
         sent = run_dir / batch["folder"] / WORK_LIST_FILE
         assert manifest == json.loads(sent.read_text())  # the placeholder's echo
-    polls = [r for r in galaxy_config.requests if r[1] == "/api/jobs/job-1"]
+    summary = "/api/invocations/inv-1/jobs_summary"
+    polls = [r for r in galaxy_config.requests if r[1] == summary]
     assert len(polls) == 4  # noqa: PLR2004  (3 for the first batch, 1 for the second)
     assert result["nomad"] == {"status": "skipped", "reason": "placeholder"}
     assert result["merge"] == {"status": "skipped", "reason": "placeholder"}
@@ -1355,7 +1555,7 @@ async def test_duplicates_allowed_or_from_another_user(
     _real_galaxy(fake_galaxy)
     await _run_workflow(first, dry_run=False)
 
-    for user_id, inputs in (("u1", {"allow_duplicate_projects": True}), ("u2", {})):
+    for user_id, inputs in (("u1", {"allow_duplicate_files": True}), ("u2", {})):
         run_dir = actions_fs / "plan" / user_id
         run_dir.mkdir(parents=True)
         _search(run_dir)
@@ -1452,7 +1652,8 @@ async def test_failed_batch_does_not_stop_the_others(
 
     def first_fails(work_list):
         convert(work_list)
-        fake_galaxy.job_states = ["error" if len(fake_galaxy.work_lists) == 1 else "ok"]
+        first = len(fake_galaxy.work_lists) == 1
+        fake_galaxy.invocation_states = ["failed" if first else "scheduled"]
 
     fake_galaxy.on_invoke = first_fails
     workflow_id = f"zenodo-harvest-{uuid.uuid4()}"
@@ -1503,6 +1704,88 @@ async def test_batches_after_the_project_limit_are_skipped(
     }
 
 
+def _publish_requests(fake_nomad) -> list:
+    return [r for r in fake_nomad.requests if r[1].endswith("/action/publish")]
+
+
+def _published(fake_nomad) -> list[str]:
+    return [p["upload_name"] for p in fake_nomad.projects.values() if p["published"]]
+
+
+@pytest.mark.asyncio
+async def test_workflow_does_not_publish_without_the_flag(
+    actions_fs, nomad_config, fake_galaxy
+):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert result["publish"] == {"status": "skipped", "reason": "off"}
+    assert _publish_requests(nomad_config) == []
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    assert "| NOMAD publish | skipped (off) |" in markdown.read_text()
+
+
+@pytest.mark.asyncio
+async def test_workflow_publishes_the_projects_but_not_the_state(
+    actions_fs, nomad_config, fake_galaxy
+):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=False, publish=True
+    )
+
+    assert result["publish"] == {"status": "ok", "published": ["up-1"], "failed": {}}
+    assert _published(nomad_config) == [f"zenodo_{CID}"]  # the state stays private
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    text = markdown.read_text()
+    assert "| NOMAD publish | ok: 1 published, 0 not published |" in text
+    assert "Projects not published" not in text
+
+
+@pytest.mark.asyncio
+async def test_workflow_dry_run_does_not_publish(actions_fs, nomad_config, fake_galaxy):
+    _real_galaxy(fake_galaxy)
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=True, publish=True
+    )
+
+    assert result["publish"] == {"status": "skipped", "reason": "dry_run"}
+    assert _publish_requests(nomad_config) == []
+
+
+@pytest.mark.asyncio
+async def test_refused_publish_keeps_the_project_and_the_run(
+    actions_fs, nomad_config, fake_galaxy
+):
+    from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
+
+    _real_galaxy(fake_galaxy)
+    reason = "Cannot publish an upload that failed processing."
+    nomad_config.publish_refused = {"up-1": reason}
+
+    result = await _run_workflow(
+        f"zenodo-harvest-{uuid.uuid4()}", dry_run=False, publish=True
+    )
+
+    assert result["publish"] == {
+        "status": "ok",
+        "published": [],
+        "failed": {"up-1": reason},
+    }
+    assert result["merge"]["status"] == "ok"
+    assert _published(nomad_config) == []
+    with StateStore(_state(actions_fs)) as store:
+        assert store.known_sha256(CID) != []  # merged before the publish
+    [markdown] = actions_fs.rglob(REPORT_MARKDOWN_FILE)
+    text = markdown.read_text()
+    assert "| NOMAD publish | ok: 0 published, 1 not published |" in text
+    assert "## Projects not published\n\n| NOMAD upload ID | Reason |" in text
+    assert f"| up-1 | {reason} |" in text
+
+
 @pytest.mark.asyncio
 async def test_workflow_dry_run_changes_nothing(actions_fs, nomad_config, fake_galaxy):
     from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
@@ -1542,7 +1825,7 @@ async def test_workflow_fails_without_output(
 
 @pytest.mark.asyncio
 async def test_workflow_fails_when_galaxy_fails(actions_fs, galaxy_config):
-    galaxy_config.job_states = ["error"]
+    galaxy_config.invocation_states = ["failed"]
 
     with pytest.raises(WorkflowFailureError) as error:
         await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}")
@@ -1557,6 +1840,96 @@ async def test_workflow_fails_when_galaxy_fails(actions_fs, galaxy_config):
         "**Run failed** in step `galaxy`"
         in (report_path.parent / REPORT_MARKDOWN_FILE).read_text()
     )
+
+
+@pytest.mark.asyncio
+async def test_workflow_uses_the_report_of_a_partial_run(
+    actions_fs, nomad_config, fake_galaxy
+):
+    from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
+
+    _real_galaxy(fake_galaxy)
+    fake_galaxy.job_states = [{"ok": 5, "error": 1, "paused": 2}]
+
+    result = await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert result["nomad"]["created"] == [RECORD]
+    with StateStore(_state(actions_fs)) as store:
+        assert store.known_sha256(CID) == ["sha-a"]
+
+
+@pytest.mark.asyncio
+async def test_workflow_fails_when_a_partial_run_has_no_report(
+    actions_fs, nomad_config, fake_galaxy
+):
+    from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
+
+    _real_galaxy(fake_galaxy)
+    fake_galaxy.job_states = [{"ok": 2, "error": 1, "paused": 3}]
+    fake_galaxy.dataset_states = {"out-2": "paused"}  # `report` never ran
+
+    with pytest.raises(WorkflowFailureError) as error:
+        await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert "failed or paused jobs and without a report" in str(error.value.cause)
+    assert ("GET", "/api/datasets/out-1/display") not in fake_galaxy.requests
+    with StateStore(_state(actions_fs)) as store:
+        assert store.known_sha256(CID) == []  # handled again by the next run
+
+
+@pytest.mark.asyncio
+async def test_workflow_cancels_a_stuck_galaxy_run(
+    actions_fs, nomad_config, fake_galaxy
+):
+    from nomad_eosc_galaxy_actions.actions.zenodo_harvest.state_store import StateStore  # noqa: PLC0415
+
+    _real_galaxy(fake_galaxy)
+    fake_galaxy.invocation_states = ["ready"]
+    fake_galaxy.job_states = [{"ok": 2, "error": 1, "paused": 1}]
+
+    with pytest.raises(WorkflowFailureError) as error:
+        await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert "stopped on paused jobs and was cancelled" in str(error.value.cause)
+    assert fake_galaxy.cancelled
+    # Each batch is cancelled after the same number of polls; the next batch still runs.
+    polls = fake_galaxy.requests.count(("GET", "/api/invocations/inv-1/jobs_summary"))
+    assert len(fake_galaxy.work_lists) > 1
+    assert polls == len(fake_galaxy.work_lists) * GALAXY_STUCK_POLLS
+    with StateStore(_state(actions_fs)) as store:
+        assert store.known_sha256(CID) == []  # handled again by the next run
+
+
+@pytest.mark.asyncio
+async def test_workflow_waits_through_a_short_stuck_gap(
+    actions_fs, nomad_config, fake_galaxy
+):
+    _real_galaxy(fake_galaxy)
+    gap = GALAXY_STUCK_POLLS - 1
+    fake_galaxy.invocation_states = ["ready"] * gap + ["scheduled"]
+    fake_galaxy.job_states = [{"ok": 1, "paused": 1}] * gap + ["ok"]
+
+    result = await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", dry_run=False)
+
+    assert not fake_galaxy.cancelled
+    assert result["nomad"]["created"] == [RECORD]
+
+
+@pytest.mark.asyncio
+async def test_workflow_stops_waiting_for_galaxy_after_3_days(
+    actions_fs, galaxy_config
+):
+    galaxy_config.invocation_states = ["ready"]  # never ends
+    galaxy_config.job_states = ["running"]
+
+    with pytest.raises(WorkflowFailureError) as error:
+        await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", max_records=1)
+
+    assert "Timed out waiting for Galaxy invocation inv-1" in str(error.value.cause)
+    # 30 s doubling to 10 min: 5 short waits, then one poll per 10 min for 3 days.
+    summary = ("GET", "/api/invocations/inv-1/jobs_summary")
+    polls = galaxy_config.requests.count(summary)
+    assert 425 < polls < 445  # noqa: PLR2004
 
 
 @pytest.mark.asyncio
@@ -1614,7 +1987,9 @@ async def test_failed_run_ends_the_repeated_runs(actions_fs, galaxy_config):
     galaxy_config.job_states = ["error"]
 
     with pytest.raises(WorkflowFailureError):
-        await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", repeat_every_days=7)
+        await _run_workflow(
+            f"zenodo-harvest-{uuid.uuid4()}", repeat_every_days=7, max_runs=None
+        )
 
     [report_path] = actions_fs.rglob(REPORT_FILE)  # no second run
     assert report_path.parent.name == "run-001"
@@ -1637,7 +2012,7 @@ async def test_stopping_ends_the_repeated_runs(actions_fs, harvest_config_file):
         ):
             handle = await env.client.start_workflow(
                 ZenodoHarvestWorkflow.run,
-                ZenodoHarvestWorkflowInput(user_id="u1", repeat_every_days=7),
+                _workflow_input(repeat_every_days=7, max_runs=None),
                 id=f"zenodo-harvest-{uuid.uuid4()}",
                 task_queue=task_queue,
             )

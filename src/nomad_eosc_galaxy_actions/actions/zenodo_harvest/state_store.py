@@ -39,9 +39,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-# Version of the file layout (keys and their meaning). When it changes: bump
-# it and add the function that turns version n into n + 1 to UPGRADES[n].
-STATE_SCHEMA_VERSION = 2
+# Version of the state.json layout, separate from the package version (see
+# docs, "File versions"). On a layout change: bump it and add the n → n + 1
+# upgrade to UPGRADES[n].
+STATE_SCHEMA_VERSION = 3
 Upgrade = Callable[[dict[str, Any]], dict[str, Any]]
 
 
@@ -54,7 +55,15 @@ def _add_nomad_fields(state: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
-UPGRADES: dict[int, Upgrade] = {1: _add_nomad_fields}
+def _add_attempts(state: dict[str, Any]) -> dict[str, Any]:
+    """Version 2 → 3: each file gets `attempts` (runs in a row without a result)."""
+    for files in state.get("files", {}).values():
+        for file in files.values():
+            file.setdefault("attempts", 0)
+    return state
+
+
+UPGRADES: dict[int, Upgrade] = {1: _add_nomad_fields, 2: _add_attempts}
 
 # Statuses that mean "done, do not process again". `retry` is not final.
 FINAL_STATUSES = ("success", "failed")
@@ -227,6 +236,11 @@ class StateStore:
             sha256 for sha256, file in files.items() if file["status"] in FINAL_STATUSES
         )
 
+    def attempts(self, concept_record_id: str, sha256: str) -> int:
+        """Runs in a row in which the file got no result; 0 for a new file."""
+        file = self._state["files"].get(concept_record_id, {}).get(sha256, {})
+        return file.get("attempts", 0)
+
     def is_loose_md5_known(self, concept_record_id: str, md5: str) -> bool:
         return md5 in self._state["loose_md5"].get(concept_record_id, {})
 
@@ -248,11 +262,13 @@ class StateStore:
         upload_id: str | None = None,
         error: str | None = None,
         archive_md5: str | None = None,
+        attempts: int = 0,
     ) -> None:
         """Insert or replace the state of one raw file.
 
         `version_doi` keeps the first version the file was seen in.
         `archive_md5` is the archive it came from (None for a loose file).
+        `attempts`: runs in a row without a result (see `merge_manifest`).
         `in_nomad` and `published` are kept; only `sync_from_nomad` sets them.
         """
         files = self._map("files", concept_record_id)
@@ -266,6 +282,7 @@ class StateStore:
             "error": error,
             "updated_at": _now(),
             "archive_md5": archive_md5,
+            "attempts": attempts,
             "in_nomad": old.get("in_nomad", False),
             "published": old.get("published", False),
         }
@@ -321,6 +338,7 @@ class StateStore:
                 "error": None,
                 "updated_at": _now(),
                 "archive_md5": old.get("archive_md5"),
+                "attempts": 0,
                 "in_nomad": True,
                 "published": file.published,
             }
@@ -369,7 +387,7 @@ class StateStore:
             for sha256, file in files.items():
                 if file["status"] != "failed" or file["tool_version"] == tool_version:
                     continue
-                file |= {"status": "retry", "updated_at": _now()}
+                file |= {"status": "retry", "attempts": 0, "updated_at": _now()}
                 count += 1
                 archive = self._state["archives"].get(cid, {}).get(file["archive_md5"])
                 if archive:
@@ -387,10 +405,12 @@ ACTIVE_RUN_FILE = "active_run.json"
 def acquire_run(
     user_dir: str | Path, run_id: str, *, now: datetime, max_age: timedelta
 ) -> None:
-    """Mark `run_id` as the user's active run; calling it again is fine.
+    """Mark `run_id` as the user's active run for `max_age`; calling it again
+    is fine.
 
-    A mark older than `max_age` is from a run that ended without releasing
-    it (e.g. a terminated Action) and is taken over.
+    An expired mark is from a run that ended without releasing it (e.g. a
+    terminated Action) and is taken over. A mark without `expires_at` (older
+    plugin versions) expires `max_age` after its start.
 
     Raises:
         RunLockedError: another run of the user is active.
@@ -400,12 +420,19 @@ def acquire_run(
         if path.is_file():
             active = json.loads(path.read_text(encoding="utf-8"))
             started = datetime.fromisoformat(active["started_at"])
-            if active["run_id"] != run_id and now - started < max_age:
+            expires = active.get("expires_at")
+            expires = datetime.fromisoformat(expires) if expires else started + max_age
+            if active["run_id"] != run_id and now < expires:
                 raise RunLockedError(
                     f"another harvest run of this user is active: "
                     f"{active['run_id']}, started {active['started_at']}"
                 )
-        write_atomically(path, {"run_id": run_id, "started_at": now.isoformat()})
+        mark = {
+            "run_id": run_id,
+            "started_at": now.isoformat(),
+            "expires_at": (now + max_age).isoformat(),
+        }
+        write_atomically(path, mark)
 
 
 def release_run(user_dir: str | Path, run_id: str) -> bool:
