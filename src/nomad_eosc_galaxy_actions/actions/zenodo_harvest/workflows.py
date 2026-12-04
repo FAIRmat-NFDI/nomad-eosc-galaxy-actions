@@ -60,7 +60,7 @@ GALAXY_MAX_POLL_INTERVAL = timedelta(minutes=10)
 # A poll is two quick API calls. Collecting the outputs of an ended run takes one
 # call per step (and per output if a job failed), so it has its own, longer timeout.
 GALAXY_POLL_TIMEOUT = timedelta(minutes=1)
-GALAXY_COLLECT_TIMEOUT = timedelta(minutes=10)
+GALAXY_COLLECT_TIMEOUT = timedelta(minutes=20)
 # Polls in a row with paused and no active jobs before a run counts as stuck and is
 # cancelled; a short gap between two steps looks the same for a moment.
 GALAXY_STUCK_POLLS = 10
