@@ -475,8 +475,17 @@ class PollGalaxyInput(GalaxyKeyInput):
 class PollGalaxyResult(BaseModel):
     done: bool
     state: str
-    outputs: dict[str, str] | None = Field(
-        None, description="Output name → Galaxy dataset ID, once finished."
+
+
+class CollectGalaxyOutputsInput(PollGalaxyInput):
+    partial: bool = Field(
+        ..., description="Some jobs failed or are paused: keep only finished outputs."
+    )
+
+
+class CollectGalaxyOutputsResult(BaseModel):
+    outputs: dict[str, str] = Field(
+        ..., description="Output name → Galaxy dataset or collection ID."
     )
 
 

@@ -17,6 +17,7 @@ with workflow.unsafe.imports_passed_through():
     from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
         build_work_list,
         cancel_galaxy,
+        collect_galaxy_outputs,
         create_projects,
         email_report,
         fetch_manifest,
@@ -33,6 +34,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
         BuildWorkListInput,
+        CollectGalaxyOutputsInput,
         CreateProjectsInput,
         CreateProjectsResult,
         EmailReportInput,
@@ -55,8 +57,10 @@ with workflow.unsafe.imports_passed_through():
 # run is seen soon and a long one is not polled every minute.
 GALAXY_FIRST_POLL_INTERVAL = timedelta(seconds=30)
 GALAXY_MAX_POLL_INTERVAL = timedelta(minutes=10)
-# One poll; the last one also collects the outputs, which takes longer.
-GALAXY_POLL_TIMEOUT = timedelta(minutes=5)
+# A poll is two quick API calls. Collecting the outputs of an ended run takes one
+# call per step (and per output if a job failed), so it has its own, longer timeout.
+GALAXY_POLL_TIMEOUT = timedelta(minutes=1)
+GALAXY_COLLECT_TIMEOUT = timedelta(minutes=10)
 # Polls in a row with paused and no active jobs before a run counts as stuck and is
 # cancelled; a short gap between two steps looks the same for a moment.
 GALAXY_STUCK_POLLS = 10
@@ -417,15 +421,27 @@ class ZenodoHarvestWorkflow:
                 f"Galaxy invocation {started.invocation_id} ended in state "
                 f"{polled.state!r}; see history {started.history_id}"
             )
+        collected = await workflow.execute_activity(
+            collect_galaxy_outputs,
+            CollectGalaxyOutputsInput(
+                invocation_id=started.invocation_id,
+                galaxy_api_key=galaxy_api_key,
+                partial=polled.state == "partial",
+                **data.config_overrides(),
+            ),
+            start_to_close_timeout=GALAXY_COLLECT_TIMEOUT,
+            retry_policy=retry_policy,
+        )
+        outputs = collected.outputs
         if polled.state == "partial" and not (
-            {GALAXY_MANIFEST_OUTPUT, GALAXY_RESULTS_OUTPUT} <= polled.outputs.keys()
+            {GALAXY_MANIFEST_OUTPUT, GALAXY_RESULTS_OUTPUT} <= outputs.keys()
         ):
             # The state stays unchanged, so the next run handles these files again.
             raise ApplicationError(
                 f"Galaxy invocation {started.invocation_id} ended with failed or "
                 f"paused jobs and without a report; see history {started.history_id}"
             )
-        if GALAXY_MANIFEST_OUTPUT not in polled.outputs:
+        if GALAXY_MANIFEST_OUTPUT not in outputs:
             raise ApplicationError(
                 f"Galaxy workflow has no output named {GALAXY_MANIFEST_OUTPUT!r}"
             )
@@ -436,8 +452,8 @@ class ZenodoHarvestWorkflow:
                 run_dir=run_dir,
                 user_id=data.user_id,
                 work_list_path=work_list_path,
-                manifest_dataset_id=polled.outputs[GALAXY_MANIFEST_OUTPUT],
-                results_dataset_id=polled.outputs.get(GALAXY_RESULTS_OUTPUT),
+                manifest_dataset_id=outputs[GALAXY_MANIFEST_OUTPUT],
+                results_dataset_id=outputs.get(GALAXY_RESULTS_OUTPUT),
                 galaxy_api_key=galaxy_api_key,
                 **data.config_overrides(),
             ),
@@ -447,7 +463,7 @@ class ZenodoHarvestWorkflow:
         if not fetched.placeholder:
             # Checked before anything is written to NOMAD or the state.
             for name in (GALAXY_RESULTS_OUTPUT, GALAXY_PROJECTS_OUTPUT):
-                if name not in polled.outputs:
+                if name not in outputs:
                     raise ApplicationError(
                         f"Galaxy workflow has no output named {name!r}"
                     )
@@ -458,7 +474,7 @@ class ZenodoHarvestWorkflow:
             "manifest_path": fetched.manifest_path,
             "placeholder": fetched.placeholder,
         }
-        return galaxy, fetched, polled.outputs.get(GALAXY_PROJECTS_OUTPUT)
+        return galaxy, fetched, outputs.get(GALAXY_PROJECTS_OUTPUT)
 
     async def _create_projects(  # noqa: PLR0913
         self,
