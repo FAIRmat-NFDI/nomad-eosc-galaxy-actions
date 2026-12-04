@@ -58,7 +58,7 @@ with workflow.unsafe.imports_passed_through():
 GALAXY_FIRST_POLL_INTERVAL = timedelta(seconds=30)
 GALAXY_MAX_POLL_INTERVAL = timedelta(minutes=10)
 # A poll is two quick API calls. Collecting the outputs of an ended run takes one
-# call per step (and per output if a job failed), so it has its own, longer timeout.
+# call per step (and per used output if a job failed), so it has a longer timeout.
 GALAXY_POLL_TIMEOUT = timedelta(minutes=1)
 GALAXY_COLLECT_TIMEOUT = timedelta(minutes=20)
 # Polls in a row with paused and no active jobs before a run counts as stuck and is
@@ -427,6 +427,11 @@ class ZenodoHarvestWorkflow:
                 invocation_id=started.invocation_id,
                 galaxy_api_key=galaxy_api_key,
                 partial=polled.state == "partial",
+                names=[
+                    GALAXY_MANIFEST_OUTPUT,
+                    GALAXY_RESULTS_OUTPUT,
+                    GALAXY_PROJECTS_OUTPUT,
+                ],
                 **data.config_overrides(),
             ),
             start_to_close_timeout=GALAXY_COLLECT_TIMEOUT,

@@ -18,6 +18,7 @@ re-imported on every run; `scripts/import_workflow.py` does that one-time step.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -153,7 +154,12 @@ def invocation_status(
 
 
 def invocation_outputs(
-    api_key: str, invocation_id: str, *, partial: bool, galaxy_url: str = GALAXY_URL
+    api_key: str,
+    invocation_id: str,
+    *,
+    partial: bool,
+    names: Collection[str] | None = None,
+    galaxy_url: str = GALAXY_URL,
 ) -> dict[str, str]:
     """Output names → Galaxy dataset or collection IDs of an ended invocation.
 
@@ -161,9 +167,11 @@ def invocation_outputs(
     first the tool outputs of each step with one job, then the workflow's
     labelled outputs, which replace a tool output with the same name. With
     `partial`, only outputs that are `ok` are kept, so a step that never ran has none.
+    With `names`, only these outputs are returned and checked.
     """
     gi = get_instance(api_key, galaxy_url)
-    return _outputs(gi, gi.invocations.show_invocation(invocation_id), partial=partial)
+    invocation = gi.invocations.show_invocation(invocation_id)
+    return _outputs(gi, invocation, partial=partial, names=names)
 
 
 def _status(
@@ -188,7 +196,11 @@ def _status(
 
 
 def _outputs(
-    gi: GalaxyInstance, invocation: dict[str, Any], *, partial: bool
+    gi: GalaxyInstance,
+    invocation: dict[str, Any],
+    *,
+    partial: bool,
+    names: Collection[str] | None = None,
 ) -> dict[str, str]:
     """`invocation_outputs` of an invocation already read."""
     outputs: dict[str, str] = {}
@@ -203,6 +215,10 @@ def _outputs(
         name: ref["id"]
         for name, ref in invocation.get("output_collections", {}).items()
     }
+    if names is not None:
+        # A large run has one tool output per raw file; checking them all takes minutes.
+        outputs = {name: id_ for name, id_ in outputs.items() if name in names}
+        collections = {name: id_ for name, id_ in collections.items() if name in names}
     if not partial:
         return outputs | collections
 
