@@ -618,6 +618,7 @@ def collect_galaxy_outputs(
         api_key=_galaxy_key(data),
         invocation_id=data.invocation_id,
         partial=data.partial,
+        names=data.names,
         galaxy_url=_harvest_config(data).galaxy_url,
     )
     return CollectGalaxyOutputsResult(outputs=outputs)

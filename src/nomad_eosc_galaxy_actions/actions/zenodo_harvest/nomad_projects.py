@@ -44,8 +44,9 @@ HARVEST_PROJECT = re.compile(rf"{PROJECT_PREFIX}\d+")
 # A constant on purpose: raising it needs a reviewed code change. A smaller
 # NOMAD `services.upload_limit` lowers it, see `project_limit`.
 MAX_DEMO_PROJECTS = 9
-# Seconds to wait for a project's processing before files are added to it.
-PROCESSING_TIMEOUT = 600.0
+# Seconds to wait for a project's processing before files are added to it or it
+# is published; a project with hundreds of NeXus files can take long.
+PROCESSING_TIMEOUT = 3600.0
 # Upload metadata file NOMAD reads from the project root
 # (https://docs.nomad-lab.eu/howto/manage/gui/upload.html).
 METADATA_FILE = "nomad.json"

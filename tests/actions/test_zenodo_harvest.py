@@ -217,8 +217,8 @@ def test_one_record_per_work_list_is_prefilled():
     [
         (7, 2, 7),  # a weekly series waits up to a week
         (7, None, 7),  # runs until stopped
-        (7, 1, 1),  # one run, like no repeat
-        (None, 2, 1),  # no repeat
+        (7, 1, 3),  # one run, like no repeat
+        (None, 2, 3),  # no repeat
     ],
 )
 def test_galaxy_wait_follows_the_repeat_interval(repeat_every_days, max_runs, days):
@@ -823,12 +823,14 @@ def test_poll_galaxy_activity(galaxy_config, case):
         assert outputs["manifest"] == manifest_id
 
 
-def _collect(partial: bool) -> dict[str, str]:
+def _collect(partial: bool, names: list[str] | None = None) -> dict[str, str]:
     return (
         ActivityEnvironment()
         .run(
             collect_galaxy_outputs,
-            CollectGalaxyOutputsInput(invocation_id="inv-1", partial=partial),
+            CollectGalaxyOutputsInput(
+                invocation_id="inv-1", partial=partial, names=names
+            ),
         )
         .outputs
     )
@@ -874,6 +876,34 @@ def test_collect_galaxy_outputs_keeps_only_finished_ones(galaxy_config):
     galaxy_config.collection_states = {"coll-1": "new"}
 
     assert _collect(partial=True) == {"manifest": "out-1", "out_file1": "out-1"}
+
+
+@pytest.mark.parametrize("partial", [True, False])
+def test_collect_galaxy_outputs_checks_only_the_named_ones(galaxy_config, partial):
+    """A large run has one tool output per raw file; only the used ones are read."""
+    galaxy_config.job_states = [{"ok": 5, "error": 1}]
+    galaxy_config.invocation_outputs |= {"summary": {"id": "out-2", "src": "hda"}}
+    galaxy_config.invocation_collections = {
+        "projects": {"id": "coll-1"},
+        "logs": {"id": "coll-2"},
+    }
+
+    outputs = _collect(partial=partial, names=["manifest", "results", "projects"])
+
+    assert outputs == {"manifest": "out-1", "projects": "coll-1"}
+    read = [path for _, path in galaxy_config.requests]
+    assert "/api/datasets/out-2" not in read
+    assert not any(path.startswith("/api/dataset_collections/coll-2") for path in read)
+
+
+def test_collect_galaxy_outputs_without_names_returns_all(galaxy_config):
+    galaxy_config.invocation_outputs |= {"summary": {"id": "out-2", "src": "hda"}}
+
+    assert _collect(partial=False) == {
+        "manifest": "out-1",
+        "out_file1": "out-1",
+        "summary": "out-2",
+    }
 
 
 def test_collect_galaxy_outputs_keeps_finished_collections(galaxy_config):
@@ -1886,7 +1916,9 @@ async def test_workflow_waits_through_a_short_stuck_gap(
 
 
 @pytest.mark.asyncio
-async def test_workflow_stops_waiting_for_galaxy_after_a_day(actions_fs, galaxy_config):
+async def test_workflow_stops_waiting_for_galaxy_after_3_days(
+    actions_fs, galaxy_config
+):
     galaxy_config.invocation_states = ["ready"]  # never ends
     galaxy_config.job_states = ["running"]
 
@@ -1894,10 +1926,10 @@ async def test_workflow_stops_waiting_for_galaxy_after_a_day(actions_fs, galaxy_
         await _run_workflow(f"zenodo-harvest-{uuid.uuid4()}", max_records=1)
 
     assert "Timed out waiting for Galaxy invocation inv-1" in str(error.value.cause)
-    # 30 s doubling to 10 min: 5 short waits, then one poll per 10 min for a day.
+    # 30 s doubling to 10 min: 5 short waits, then one poll per 10 min for 3 days.
     summary = ("GET", "/api/invocations/inv-1/jobs_summary")
     polls = galaxy_config.requests.count(summary)
-    assert 140 < polls < 160  # noqa: PLR2004  (was 1440 at one poll per minute)
+    assert 425 < polls < 445  # noqa: PLR2004
 
 
 @pytest.mark.asyncio

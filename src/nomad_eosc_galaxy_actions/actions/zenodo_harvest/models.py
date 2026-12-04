@@ -31,6 +31,8 @@ from nomad_eosc_galaxy_actions.credentials import reveal
 # The run uses the form's values; an empty field uses the config's value.
 FORM_CONFIG = installation_config()
 RECORD_ID_PATTERN = r"^\d+$"
+# Galaxy may need most of a day for one large record (14–19 h seen on usegalaxy.eu).
+SINGLE_RUN_GALAXY_WAIT = timedelta(days=3)
 # Renamed from `allow_duplicate_projects`: inputs saved before still load.
 DUPLICATE_FILES_ALIAS = AliasChoices(
     "allow_duplicate_files", "allow_duplicate_projects"
@@ -334,10 +336,10 @@ class ZenodoHarvestWorkflowInput(BaseModel):
 
     def galaxy_wait(self) -> timedelta:
         """Longest wait for one Galaxy invocation: the repeat interval, so a run
-        gives up before the next one is due; one day for a single run."""
+        gives up before the next one is due; else `SINGLE_RUN_GALAXY_WAIT`."""
         if self.repeat_every_days and self.max_runs != 1:
             return timedelta(days=self.repeat_every_days)
-        return timedelta(days=1)
+        return SINGLE_RUN_GALAXY_WAIT
 
 
 class GalaxyKeyInput(ConfigOverrides):
@@ -370,7 +372,7 @@ class PrepareRunInput(ConfigOverrides):
         ..., description="ISO 8601 start time, taken from the workflow clock."
     )
     galaxy_wait: timedelta = Field(
-        timedelta(days=1), description="Longest wait for one Galaxy invocation."
+        SINGLE_RUN_GALAXY_WAIT, description="Longest wait for one Galaxy invocation."
     )
     dry_run: bool
     max_records: int | None = None
@@ -480,6 +482,9 @@ class PollGalaxyResult(BaseModel):
 class CollectGalaxyOutputsInput(PollGalaxyInput):
     partial: bool = Field(
         ..., description="Some jobs failed or are paused: keep only finished outputs."
+    )
+    names: list[str] | None = Field(
+        None, description="Outputs to collect; all if empty."
     )
 
 
