@@ -119,40 +119,78 @@ def upload_and_invoke(  # noqa: PLR0913
 def poll_invocation(
     api_key: str, invocation_id: str, galaxy_url: str = GALAXY_URL
 ) -> dict[str, Any]:
+    """Check an invocation's status once and, when it ended well, collect its outputs.
+
+    Returns `invocation_status` plus "outputs" (None unless `state` is `ok` or
+    `partial`; see `invocation_outputs`).
+    """
+    gi = get_instance(api_key, galaxy_url)
+    status, invocation = _status(gi, invocation_id)
+    outputs = None
+    if status["state"] in ("ok", "partial"):
+        outputs = _outputs(gi, invocation, partial=status["state"] == "partial")
+    return status | {"outputs": outputs}
+
+
+def invocation_status(
+    api_key: str, invocation_id: str, galaxy_url: str = GALAXY_URL
+) -> dict[str, Any]:
     """Check an invocation's status once (no sleeping; that's the caller's job).
 
-    Returns {"done": bool, "state": str, "outputs": dict[str, str] | None}.
-    The run is done when Galaxy has created all jobs and none can still
-    change (see `_ACTIVE_JOB_STATES`). `state` is then:
+    Two quick API calls. Returns {"done": bool, "state": str}. The run is done
+    when Galaxy has created all jobs and none can still change (see
+    `_ACTIVE_JOB_STATES`). `state` is then:
 
     * `ok`: every job ended `ok` or `skipped`.
-    * `partial`: some jobs failed or are paused. Only outputs whose
-      datasets are `ok` are returned, so a step that never ran has none.
-    * `error`: the invocation itself failed or was cancelled; no outputs.
+    * `partial`: some jobs failed or are paused.
+    * `error`: the invocation itself failed or was cancelled.
 
     While Galaxy still schedules (not done), `state` is `stuck` if jobs are
     paused and none is active: Galaxy never schedules the steps after a paused
     job's dynamic collection, so the invocation would wait forever.
+    """
+    return _status(get_instance(api_key, galaxy_url), invocation_id)[0]
 
-    `outputs` maps output names to Galaxy dataset or collection IDs: first the
-    tool outputs of each step with one job, then the workflow's labelled outputs, which
-    replace a tool output with the same name.
+
+def invocation_outputs(
+    api_key: str, invocation_id: str, *, partial: bool, galaxy_url: str = GALAXY_URL
+) -> dict[str, str]:
+    """Output names → Galaxy dataset or collection IDs of an ended invocation.
+
+    One API call per step with one job, and with `partial` one per output:
+    first the tool outputs of each step with one job, then the workflow's
+    labelled outputs, which replace a tool output with the same name. With
+    `partial`, only outputs that are `ok` are kept, so a step that never ran has none.
     """
     gi = get_instance(api_key, galaxy_url)
+    return _outputs(gi, gi.invocations.show_invocation(invocation_id), partial=partial)
+
+
+def _status(
+    gi: GalaxyInstance, invocation_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """`invocation_status` and the invocation it read."""
     invocation = gi.invocations.show_invocation(invocation_id)
     if invocation["state"] in _FAILED_INVOCATION_STATES:
-        return {"done": True, "state": "error", "outputs": None}
+        return {"done": True, "state": "error"}, invocation
     # The job summary counts all jobs, also those of mapped steps (no `job_id`).
     states = set(gi.invocations.get_invocation_summary(invocation_id)["states"])
     if invocation["state"] not in _ENDED_INVOCATION_STATES:  # still scheduling
         stuck = "paused" in states and not states & _ACTIVE_JOB_STATES
         state = "stuck" if stuck else invocation["state"]
-        return {"done": False, "state": state, "outputs": None}
+        return {"done": False, "state": state}, invocation
     if invocation["state"] == "scheduled" and (
         not states or states & _ACTIVE_JOB_STATES
     ):
-        return {"done": False, "state": "running", "outputs": None}
+        return {"done": False, "state": "running"}, invocation
+    state = "ok" if states <= _SUCCESS_JOB_STATES else "partial"
+    return {"done": True, "state": state}, invocation
 
+
+def _outputs(
+    gi: GalaxyInstance, invocation: dict[str, Any], *, partial: bool
+) -> dict[str, str]:
+    """`invocation_outputs` of an invocation already read."""
     outputs: dict[str, str] = {}
     for step in invocation["steps"]:
         if step.get("job_id"):
@@ -165,8 +203,8 @@ def poll_invocation(
         name: ref["id"]
         for name, ref in invocation.get("output_collections", {}).items()
     }
-    if states <= _SUCCESS_JOB_STATES:
-        return {"done": True, "state": "ok", "outputs": outputs | collections}
+    if not partial:
+        return outputs | collections
 
     # Galaxy creates the outputs of paused steps too, so keep only finished ones.
     outputs = {
@@ -178,7 +216,7 @@ def poll_invocation(
         collection = gi.dataset_collections.show_dataset_collection(collection_id)
         if collection.get("populated_state") == "ok":
             outputs[name] = collection_id
-    return {"done": True, "state": "partial", "outputs": outputs}
+    return outputs
 
 
 def cancel_invocation(

@@ -44,6 +44,7 @@ class ZenodoHarvestActionEntryPoint(ActionEntryPoint):
         from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (  # noqa: PLC0415
             build_work_list,
             cancel_galaxy,
+            collect_galaxy_outputs,
             create_projects,
             email_report,
             fetch_manifest,
@@ -72,6 +73,7 @@ class ZenodoHarvestActionEntryPoint(ActionEntryPoint):
                 prepare_batch,
                 run_galaxy,
                 poll_galaxy,
+                collect_galaxy_outputs,
                 cancel_galaxy,
                 fetch_manifest,
                 fetch_projects,

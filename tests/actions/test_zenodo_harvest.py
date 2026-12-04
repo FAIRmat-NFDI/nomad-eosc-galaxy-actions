@@ -46,6 +46,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
     WORK_LIST_FILE,
     build_work_list,
     cancel_galaxy,
+    collect_galaxy_outputs,
     create_projects,
     email_report,
     fetch_manifest,
@@ -72,6 +73,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.harvest_config import (
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     BuildWorkListInput,
+    CollectGalaxyOutputsInput,
     ConfigOverrides,
     CreateProjectsInput,
     EmailReportInput,
@@ -362,6 +364,7 @@ ALL_ACTIVITIES = [
     prepare_batch,
     run_galaxy,
     poll_galaxy,
+    collect_galaxy_outputs,
     cancel_galaxy,
     fetch_manifest,
     fetch_projects,
@@ -815,7 +818,35 @@ def test_poll_galaxy_activity(galaxy_config, case):
     )
 
     assert (result.done, result.state) == (done, state)
-    assert (result.outputs or {}).get("manifest") == manifest_id
+    if manifest_id:  # an ended run: its outputs can be collected
+        outputs = _collect(partial=state == "partial")
+        assert outputs["manifest"] == manifest_id
+
+
+def _collect(partial: bool) -> dict[str, str]:
+    return (
+        ActivityEnvironment()
+        .run(
+            collect_galaxy_outputs,
+            CollectGalaxyOutputsInput(invocation_id="inv-1", partial=partial),
+        )
+        .outputs
+    )
+
+
+def test_poll_galaxy_only_checks_the_status(galaxy_config):
+    """A poll stays quick: no job or dataset requests, even when the run ended."""
+    galaxy_config.job_states = [{"ok": 2, "error": 1}]
+
+    result = ActivityEnvironment().run(
+        poll_galaxy, PollGalaxyInput(invocation_id="inv-1")
+    )
+
+    assert (result.done, result.state) == (True, "partial")
+    assert [path for _, path in galaxy_config.requests] == [
+        "/api/invocations/inv-1",
+        "/api/invocations/inv-1/jobs_summary",
+    ]
 
 
 def test_poll_galaxy_waits_until_all_jobs_exist(galaxy_config):
@@ -834,7 +865,7 @@ def test_poll_galaxy_waits_until_all_jobs_exist(galaxy_config):
     ]
 
 
-def test_poll_galaxy_keeps_only_finished_outputs(galaxy_config):
+def test_collect_galaxy_outputs_keeps_only_finished_ones(galaxy_config):
     """Galaxy makes the outputs of a paused step; they are left out."""
     galaxy_config.job_states = [{"ok": 2, "error": 1, "paused": 1}]
     galaxy_config.invocation_outputs |= {"results": {"id": "out-2", "src": "hda"}}
@@ -842,24 +873,14 @@ def test_poll_galaxy_keeps_only_finished_outputs(galaxy_config):
     galaxy_config.dataset_states = {"out-2": "paused"}
     galaxy_config.collection_states = {"coll-1": "new"}
 
-    result = ActivityEnvironment().run(
-        poll_galaxy, PollGalaxyInput(invocation_id="inv-1")
-    )
-
-    assert (result.done, result.state) == (True, "partial")
-    assert result.outputs == {"manifest": "out-1", "out_file1": "out-1"}
+    assert _collect(partial=True) == {"manifest": "out-1", "out_file1": "out-1"}
 
 
-def test_poll_galaxy_keeps_finished_collections(galaxy_config):
+def test_collect_galaxy_outputs_keeps_finished_collections(galaxy_config):
     galaxy_config.job_states = [{"ok": 5, "error": 1}]
     galaxy_config.invocation_collections = {"projects": {"id": "coll-1"}}
 
-    result = ActivityEnvironment().run(
-        poll_galaxy, PollGalaxyInput(invocation_id="inv-1")
-    )
-
-    assert result.state == "partial"
-    assert result.outputs["projects"] == "coll-1"
+    assert _collect(partial=True)["projects"] == "coll-1"
 
 
 def _fetch(run_dir: Path, results_dataset_id: str | None = None):

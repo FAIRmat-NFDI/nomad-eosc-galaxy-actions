@@ -49,6 +49,8 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.manifest import (
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     BuildWorkListInput,
     BuildWorkListResult,
+    CollectGalaxyOutputsInput,
+    CollectGalaxyOutputsResult,
     ConfigOverrides,
     CreateProjectsInput,
     CreateProjectsResult,
@@ -599,12 +601,26 @@ def _llm_model(data: RunGalaxyInput, harvest_config: HarvestConfig) -> str | Non
 @activity.defn
 def poll_galaxy(data: PollGalaxyInput) -> PollGalaxyResult:
     """Check the invocation's status once; the workflow sleeps between calls."""
-    result = galaxy_client.poll_invocation(
+    result = galaxy_client.invocation_status(
         api_key=_galaxy_key(data),
         invocation_id=data.invocation_id,
         galaxy_url=_harvest_config(data).galaxy_url,
     )
     return PollGalaxyResult(**result)
+
+
+@activity.defn
+def collect_galaxy_outputs(
+    data: CollectGalaxyOutputsInput,
+) -> CollectGalaxyOutputsResult:
+    """Collect the outputs of an ended invocation, once; slower than a poll."""
+    outputs = galaxy_client.invocation_outputs(
+        api_key=_galaxy_key(data),
+        invocation_id=data.invocation_id,
+        partial=data.partial,
+        galaxy_url=_harvest_config(data).galaxy_url,
+    )
+    return CollectGalaxyOutputsResult(outputs=outputs)
 
 
 @activity.defn
