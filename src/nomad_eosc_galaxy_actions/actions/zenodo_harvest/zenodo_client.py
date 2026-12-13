@@ -33,6 +33,14 @@ class ZenodoFile(BaseModel):
     md5: str | None = None
 
 
+class RelatedIdentifier(BaseModel):
+    """A work the record points to, e.g. its paper (`relation`: "isSupplementTo")."""
+
+    identifier: str
+    relation: str | None = None
+    scheme: str | None = None
+
+
 class ZenodoRecord(BaseModel):
     """The parts of a Zenodo record the harvest needs.
 
@@ -47,6 +55,8 @@ class ZenodoRecord(BaseModel):
     title: str = ""
     creators: list[str] = []
     description_html: str = ""
+    keywords: list[str] = []
+    related_identifiers: list[RelatedIdentifier] = []
     publication_date: str | None = None
     license: str | None = None
     access_right: str | None = None
@@ -76,6 +86,16 @@ def parse_record(hit: dict[str, Any]) -> ZenodoRecord:
         title=metadata.get("title", ""),
         creators=[c.get("name", "") for c in metadata.get("creators", [])],
         description_html=metadata.get("description", ""),
+        keywords=[str(word) for word in metadata.get("keywords") or []],
+        related_identifiers=[
+            RelatedIdentifier(
+                identifier=item["identifier"],
+                relation=item.get("relation"),
+                scheme=item.get("scheme"),
+            )
+            for item in metadata.get("related_identifiers") or []
+            if item.get("identifier")
+        ],
         publication_date=metadata.get("publication_date"),
         license=(metadata.get("license") or {}).get("id"),
         access_right=metadata.get("access_right"),

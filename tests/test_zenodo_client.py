@@ -44,6 +44,36 @@ def test_parse_record_without_concept_doi(recorded_hit):
     assert record.files[0].md5 == "25557eaca33babeff87227cd745d4f7d"
 
 
+def test_parse_record_keywords_and_related_identifiers(recorded_hit):
+    record = zenodo_client.parse_record(recorded_hit(10843653))
+
+    assert record.keywords == [
+        "Scanning tunneling microscopy",
+        "transport measurement",
+        "Vortex pinning",
+    ]
+    assert record.related_identifiers == [
+        zenodo_client.RelatedIdentifier(
+            identifier="10.5281/zenodo.10814289", relation="isDerivedFrom", scheme="doi"
+        )
+    ]
+
+
+def test_parse_record_without_keywords_or_related_identifiers(recorded_hit):
+    record = zenodo_client.parse_record(recorded_hit(17312296))
+
+    assert record.keywords == []
+    assert record.related_identifiers == []
+
+
+def test_parse_record_skips_related_identifier_without_identifier(recorded_hit):
+    hit = recorded_hit(10443995)
+    hit["metadata"]["related_identifiers"].append({"relation": "isCitedBy"})
+
+    related = zenodo_client.parse_record(hit).related_identifiers
+    assert [item.identifier for item in related] == ["10.48550/arXiv.2312.05160"]
+
+
 def test_parse_record_with_concept_doi(recorded_hit):
     record = zenodo_client.parse_record(recorded_hit(10443995))
 

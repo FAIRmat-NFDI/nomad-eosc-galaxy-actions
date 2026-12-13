@@ -162,6 +162,11 @@ def build_work_list(  # noqa: PLR0913
                 "title": record.title,
                 "creators": record.creators,
                 "description_html": record.description_html,
+                # Optional; the Galaxy LLM step reads them as context.
+                "keywords": record.keywords,
+                "related_identifiers": [
+                    item.model_dump() for item in record.related_identifiers
+                ],
                 "download": [_file_entry(file) for file in download],
                 "known_sha256": _known(store, record.concept_record_id, in_projects),
             }
