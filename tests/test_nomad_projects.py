@@ -15,7 +15,6 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.manifest import Manifest, 
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.nomad_projects import (
     HARVEST_METADATA_FILE,
     HARVEST_METADATA_SCHEMA_VERSION,
-    MAX_DEMO_PROJECTS,
     METADATA_FILE,
     ProjectLimitReached,
     RestProjects,
@@ -31,6 +30,8 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.nomad_projects import (
     wait_until_idle,
 )
 
+# Harvest projects allowed with NOMAD's default `upload_limit` of 10.
+LIMIT = project_limit(10)
 NAME = project_name("100")
 REFERENCE = "https://doi.org/10.5281/zenodo.101"
 
@@ -241,7 +242,10 @@ def test_metadata_file_is_replaced(zip_path):
 def test_create_new_project(zip_path):
     projects = InMemoryProjects()
 
-    assert create_project(projects, NAME, zip_path, [REFERENCE]) == (f"id-{NAME}", True)
+    assert create_project(projects, NAME, zip_path, [REFERENCE], limit=LIMIT) == (
+        f"id-{NAME}",
+        True,
+    )
     assert projects.created == [NAME]
     metadata = json.loads(projects.files[f"id-{NAME}"][METADATA_FILE])
     assert metadata == {"references": [REFERENCE]}
@@ -254,7 +258,10 @@ def test_new_version_is_added_to_the_concept_project(zip_path):
         {"references": ["https://doi.org/10.5281/zenodo.100"]}
     ).encode()
 
-    assert create_project(projects, NAME, zip_path, [REFERENCE]) == (upload_id, False)
+    assert create_project(projects, NAME, zip_path, [REFERENCE], limit=LIMIT) == (
+        upload_id,
+        False,
+    )
     assert projects.created == []
     assert projects.added == [upload_id]
     metadata = json.loads(projects.files[upload_id][METADATA_FILE])
@@ -263,8 +270,8 @@ def test_new_version_is_added_to_the_concept_project(zip_path):
 
 def test_adding_the_same_version_again_keeps_one_reference(zip_path):
     projects = InMemoryProjects()
-    create_project(projects, NAME, zip_path, [REFERENCE])
-    create_project(projects, NAME, zip_path, [REFERENCE])  # a retry
+    create_project(projects, NAME, zip_path, [REFERENCE], limit=LIMIT)
+    create_project(projects, NAME, zip_path, [REFERENCE], limit=LIMIT)  # a retry
 
     metadata = json.loads(projects.files[f"id-{NAME}"][METADATA_FILE])
     assert metadata["references"] == [REFERENCE]
@@ -286,7 +293,7 @@ def test_merge_entries_new_metadata_wins_per_mainfile():
 def test_new_project_gets_the_entry_metadata(zip_path):
     projects = InMemoryProjects()
 
-    create_project(projects, NAME, zip_path, [REFERENCE], ENTRY_1)
+    create_project(projects, NAME, zip_path, [REFERENCE], ENTRY_1, limit=LIMIT)
 
     metadata = json.loads(projects.files[f"id-{NAME}"][METADATA_FILE])
     assert metadata == {"references": [REFERENCE], "entries": ENTRY_1}
@@ -294,28 +301,34 @@ def test_new_project_gets_the_entry_metadata(zip_path):
 
 def test_new_version_keeps_the_entry_metadata_of_earlier_versions(zip_path):
     projects = InMemoryProjects()
-    create_project(projects, NAME, zip_path, [REFERENCE], ENTRY_1)
+    create_project(projects, NAME, zip_path, [REFERENCE], ENTRY_1, limit=LIMIT)
 
-    create_project(projects, NAME, zip_path, ["https://doi.org/x"], ENTRY_2)
+    create_project(
+        projects, NAME, zip_path, ["https://doi.org/x"], ENTRY_2, limit=LIMIT
+    )
 
     metadata = json.loads(projects.files[f"id-{NAME}"][METADATA_FILE])
     assert metadata["entries"] == ENTRY_1 | ENTRY_2
 
 
 def test_limit_counts_only_harvest_projects(zip_path):
-    demo = [project_name(str(i)) for i in range(MAX_DEMO_PROJECTS - 1)]
+    demo = [project_name(str(i)) for i in range(LIMIT - 1)]
     projects = InMemoryProjects([*demo, "my own project", "zenodo_harvest_state"])
 
-    create_project(projects, NAME, zip_path, [REFERENCE])  # the last one allowed
+    create_project(
+        projects, NAME, zip_path, [REFERENCE], limit=LIMIT
+    )  # the last one allowed
 
-    with pytest.raises(ProjectLimitReached, match=f"limit {MAX_DEMO_PROJECTS}"):
-        create_project(projects, project_name("200"), zip_path, [REFERENCE])
+    with pytest.raises(ProjectLimitReached, match=f"limit {LIMIT}"):
+        create_project(
+            projects, project_name("200"), zip_path, [REFERENCE], limit=LIMIT
+        )
     assert projects.created == [NAME]
 
 
 @pytest.mark.parametrize(
     ("upload_limit", "expected"),
-    [(10, MAX_DEMO_PROJECTS), (100, MAX_DEMO_PROJECTS), (5, 4), (1, 0), (0, 0)],
+    [(10, 9), (1000, 999), (5, 4), (1, 0), (0, 0)],
 )
 def test_project_limit(upload_limit, expected):
     assert project_limit(upload_limit) == expected
@@ -330,10 +343,10 @@ def test_lower_limit_is_used(zip_path):
 
 
 def test_adding_works_at_the_limit(zip_path):
-    demo = [project_name(str(i)) for i in range(MAX_DEMO_PROJECTS - 1)]
+    demo = [project_name(str(i)) for i in range(LIMIT - 1)]
     projects = InMemoryProjects([*demo, NAME])
 
-    assert create_project(projects, NAME, zip_path, [REFERENCE]) == (
+    assert create_project(projects, NAME, zip_path, [REFERENCE], limit=LIMIT) == (
         f"id-{NAME}",
         False,
     )
@@ -398,7 +411,9 @@ def test_same_project_twice_is_published_once():
 def test_each_version_after_a_publish_gets_a_new_project(zip_path):
     projects = InMemoryProjects()
     for version in (1, 2, 3):
-        upload_id, created = create_project(projects, NAME, zip_path, [REFERENCE])
+        upload_id, created = create_project(
+            projects, NAME, zip_path, [REFERENCE], limit=LIMIT
+        )
         assert created, f"version {version}"
         publish_projects(projects, [upload_id])
 

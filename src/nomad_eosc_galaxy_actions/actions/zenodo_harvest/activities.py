@@ -777,7 +777,7 @@ def create_projects(data: CreateProjectsInput) -> CreateProjectsResult:
     entry, its `external_id` and references; see `nomad_entries`) and
     `<version folder>/zenodo_harvest.json` (record and checksums). Retry-safe:
     the same zip again only replaces the same files.
-    Once the demo project limit is reached, the remaining records are left
+    Once the project limit is reached, the remaining records are left
     out (reason `project_limit`) and handled by a later run.
     """
     from nomad.config import config  # noqa: PLC0415

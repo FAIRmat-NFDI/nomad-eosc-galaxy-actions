@@ -91,7 +91,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.models import (
     ZenodoHarvestWorkflowInput,
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.nomad_projects import (
-    MAX_DEMO_PROJECTS,
+    project_limit,
 )
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.report import (
     REPORT_SCHEMA_VERSION,
@@ -1152,9 +1152,11 @@ def test_create_projects_adds_to_an_existing_project(tmp_path, nomad_config):
 
 
 def test_create_projects_leaves_out_records_over_the_limit(tmp_path, nomad_config):
+    from nomad.config import config  # noqa: PLC0415
+
     nomad_config.projects = {
         f"u{i}": {"upload_name": f"zenodo_{i}", "published": False}
-        for i in range(MAX_DEMO_PROJECTS)
+        for i in range(project_limit(config.services.upload_limit))
     }
 
     result = ActivityEnvironment().run(
@@ -1681,9 +1683,11 @@ async def test_failed_batch_does_not_stop_the_others(
 async def test_batches_after_the_project_limit_are_skipped(
     actions_fs, nomad_config, fake_galaxy
 ):
+    from nomad.config import config  # noqa: PLC0415
+
     nomad_config.projects = {
         f"u{i}": {"upload_name": f"zenodo_{i}", "published": False}
-        for i in range(MAX_DEMO_PROJECTS - 1)
+        for i in range(project_limit(config.services.upload_limit) - 1)
     }
     _real_galaxy(fake_galaxy, THREE_FILES)
 
