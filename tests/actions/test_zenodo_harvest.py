@@ -786,7 +786,7 @@ def test_galaxy_key_from_the_form_wins(tmp_path, galaxy_config):
 @pytest.mark.parametrize(
     "case",
     [
-        # The bug: the known jobs are `ok`, but Galaxy is still making jobs.
+        # Not ended yet: the known jobs are `ok`, but Galaxy is still making jobs.
         ("ready", "ok", False, "ready", None),
         ("new", "ok", False, "new", None),
         ("scheduled", "running", False, "running", None),
