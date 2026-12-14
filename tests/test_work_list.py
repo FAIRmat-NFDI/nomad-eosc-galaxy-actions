@@ -298,7 +298,7 @@ def test_files_in_projects_are_known_for_every_record(store):
 def test_batch_work_list_selects_records_and_reads_the_state_again(store):
     records = [_record(("v1.zip", 10, f"m{n}"), record_id=f"10{n}") for n in (1, 2)]
     content, _ = build_work_list(records, store, SETTINGS, run_id="run-1")
-    with store.transaction():  # an earlier batch converted a file
+    with store.transaction():  # batch 001 converted a file
         store.record_file(CID, "sha-new", status="success")
 
     batch = batch_work_list(

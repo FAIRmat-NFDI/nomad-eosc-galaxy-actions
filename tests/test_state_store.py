@@ -256,7 +256,7 @@ def test_parallel_writers_keep_each_others_changes(tmp_path):
             worker.start()
         for worker in workers:
             worker.join()
-        with stale.transaction():  # starts from the file, not from its old copy
+        with stale.transaction():  # reads the file again, keeping the workers' writes
             stale.record_file(CID, "sha-x", status="failed")
 
     with StateStore(path) as store:

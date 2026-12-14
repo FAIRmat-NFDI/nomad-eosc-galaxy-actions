@@ -535,8 +535,8 @@ def _in_projects(harvest_config: HarvestConfig, user_id: str, allowed: bool):
 def prepare_batch(data: PrepareBatchInput) -> PrepareBatchResult:
     """Write the work list of one batch into its own folder of the run.
 
-    Reads the state again, so files that an earlier batch converted count as
-    known (see `work_list.batch_work_list`).
+    Reads the state again, so a raw file already converted in this run is
+    skipped (see `work_list.batch_work_list`).
     """
     harvest_config = _harvest_config()
     run_dir = Path(data.run_dir)
@@ -802,7 +802,7 @@ def create_projects(data: CreateProjectsInput) -> CreateProjectsResult:
                 "which is not in the work list",
                 non_retryable=True,
             )
-        if result.left_out:  # the limit was reached for an earlier record
+        if result.left_out:  # the project limit is reached, so the rest are left out
             result.left_out[record_id] = "project_limit"
             continue
         reference = nomad_entries.record_reference(

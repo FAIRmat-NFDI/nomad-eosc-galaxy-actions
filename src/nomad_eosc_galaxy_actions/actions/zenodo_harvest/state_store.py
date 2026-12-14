@@ -3,7 +3,7 @@
 # This file is part of nomad-eosc-galaxy-actions.
 #
 # SPDX-License-Identifier: Apache-2.0
-"""What earlier harvest runs of one user have already handled.
+"""Which Zenodo files the harvest runs of one user have already handled.
 
 One JSON file per user (`users/<user_id>/state.json`) with three maps, all
 keyed by Zenodo's concept record ID, which groups every version of a record:

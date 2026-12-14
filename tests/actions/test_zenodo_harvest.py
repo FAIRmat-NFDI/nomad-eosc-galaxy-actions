@@ -1131,7 +1131,7 @@ def test_create_projects_activity(tmp_path, nomad_config, fake_zenodo):
 
 
 def test_create_projects_adds_to_an_existing_project(tmp_path, nomad_config):
-    nomad_config.projects = {  # from an earlier run, with an older version
+    nomad_config.projects = {  # holds version 100; the run adds version 102
         "old": {
             "upload_name": "zenodo_100",
             "published": False,
@@ -1626,7 +1626,7 @@ async def test_empty_field_sends_all_records_in_one_work_list(
 
 
 @pytest.mark.asyncio
-async def test_file_converted_in_an_earlier_batch_is_a_duplicate(
+async def test_file_already_converted_in_the_run_is_a_duplicate(
     actions_fs, nomad_config, fake_galaxy
 ):
     # The same raw file is in both records.
