@@ -7,7 +7,8 @@
 API or a PAT.
 
 The fallback when the harvest config has no `nomad_url`. Does what NOMAD's
-`POST /uploads`, `PUT /uploads/{id}/raw` and `POST /entries/query` endpoints
+`POST /uploads`, `PUT /uploads/{id}/raw`, `POST /uploads/{id}/action/publish`
+and `POST /entries/query` endpoints
 do, with NOMAD's own Python API. Needs a running NOMAD (MongoDB, file storage,
 Elasticsearch), so it is not covered by the unit tests.
 """
@@ -98,6 +99,20 @@ class LocalProjects:
             )
         finally:
             shutil.rmtree(source.parent, ignore_errors=True)
+
+    def publish(self, upload_id: str) -> None:
+        """Publish without embargo; same checks as NOMAD's publish endpoint."""
+        from nomad.processing import ProcessStatus  # noqa: PLC0415
+
+        upload = _upload(upload_id)
+        wait_until_idle(lambda: _busy(upload))
+        if upload.process_status == ProcessStatus.FAILURE:
+            raise RuntimeError("Cannot publish an upload that failed processing.")
+        if not upload.processed_entries_count:
+            raise RuntimeError(
+                "Cannot publish an upload without any resulting entries."
+            )
+        upload.publish_upload()
 
 
 def _upload(upload_id: str):

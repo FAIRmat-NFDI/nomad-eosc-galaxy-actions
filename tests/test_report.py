@@ -3,6 +3,8 @@
 # This file is part of nomad-eosc-galaxy-actions.
 #
 # SPDX-License-Identifier: Apache-2.0
+import pytest
+
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.manifest import Manifest, Results
 from nomad_eosc_galaxy_actions.actions.zenodo_harvest.report import (
     REPORT_SCHEMA_VERSION,
@@ -147,6 +149,35 @@ def test_markdown():
     assert "| 102 | Second |  | project_limit |" in text
     assert "| 101 | d/bad.sxm | reader error |" in text
     assert "dry run" not in text
+    assert "| NOMAD publish | not run |" in text
+    assert "Projects not published" not in text
+
+
+@pytest.mark.parametrize(
+    ("publish", "line"),
+    [
+        ({"status": "skipped", "reason": "off"}, "skipped (off)"),
+        (
+            {"status": "ok", "published": ["up-1"], "failed": {}},
+            "ok: 1 published, 0 not published",
+        ),
+    ],
+)
+def test_markdown_publish_line(publish, line):
+    text = render_markdown(_report(steps=STEPS | {"publish": publish}))
+
+    assert f"| NOMAD publish | {line} |" in text
+    assert "Projects not published" not in text
+
+
+def test_markdown_lists_projects_not_published():
+    publish = {"status": "ok", "published": [], "failed": {"up-1": "failed | x"}}
+
+    text = render_markdown(_report(steps=STEPS | {"publish": publish}))
+
+    assert "| NOMAD publish | ok: 0 published, 1 not published |" in text
+    assert "## Projects not published" in text
+    assert "| up-1 | failed \\| x |" in text
 
 
 def test_markdown_of_a_dry_run_without_work():

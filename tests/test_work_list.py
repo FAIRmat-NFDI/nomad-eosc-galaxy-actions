@@ -264,6 +264,15 @@ def test_build_work_list_on_recorded_hits(store, zenodo_hits):
         key for key in files if key != "topo016.sxm"
     ]
     assert by_id["10843653"]["concept_doi"] is None
+    assert by_id["22402765"]["keywords"][2:4] == ["Cu(111)", "Nb(110)"]
+    assert by_id["22806339"]["related_identifiers"] == [
+        {
+            "identifier": "10.1038/s41467-026-77046-6",
+            "relation": "isSupplementTo",
+            "scheme": "doi",
+        }
+    ]
+    assert by_id["17312296"]["keywords"] == []
 
 
 def _record_by_id(records: list[ZenodoRecord], record_id: str) -> ZenodoRecord:
@@ -289,7 +298,7 @@ def test_files_in_projects_are_known_for_every_record(store):
 def test_batch_work_list_selects_records_and_reads_the_state_again(store):
     records = [_record(("v1.zip", 10, f"m{n}"), record_id=f"10{n}") for n in (1, 2)]
     content, _ = build_work_list(records, store, SETTINGS, run_id="run-1")
-    with store.transaction():  # an earlier batch converted a file
+    with store.transaction():  # batch 001 converted a file
         store.record_file(CID, "sha-new", status="success")
 
     batch = batch_work_list(

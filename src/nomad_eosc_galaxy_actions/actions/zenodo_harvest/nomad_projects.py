@@ -14,8 +14,10 @@ from the zip Galaxy builds for that version. Rules for working against NOMAD
   time, counted on the server, not locally;
 - an existing unpublished project with the same name gets the new version,
   so a retry never creates a second one;
-- there is no publish code: projects stay private until a person publishes
-  them in the NOMAD GUI.
+- projects stay private, unless the run's `publish` flag is on: then the
+  projects of the run are published (`publish_projects`). Publishing cannot
+  be undone, and a published project takes no new files, so a later version
+  of the record gets a new project.
 
 `RestProjects` uses the NOMAD API (https://docs.nomad-lab.eu/howto/manage/program/api.html).
 Framework-agnostic: no NOMAD or Temporal imports.
@@ -39,11 +41,9 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.manifest import Manifest, 
 
 PROJECT_PREFIX = "zenodo_"
 HARVEST_PROJECT = re.compile(rf"{PROJECT_PREFIX}\d+")
-# A constant on purpose: raising it needs a reviewed code change. A smaller
-# NOMAD `services.upload_limit` lowers it, see `project_limit`.
-MAX_DEMO_PROJECTS = 9
-# Seconds to wait for a project's processing before files are added to it.
-PROCESSING_TIMEOUT = 600.0
+# Seconds to wait for a project's processing before files are added to it or it
+# is published; a project with hundreds of NeXus files can take long.
+PROCESSING_TIMEOUT = 3600.0
 # Upload metadata file NOMAD reads from the project root
 # (https://docs.nomad-lab.eu/howto/manage/gui/upload.html).
 METADATA_FILE = "nomad.json"
@@ -54,16 +54,15 @@ HARVEST_METADATA_SCHEMA_VERSION = 1
 
 
 class ProjectLimitReached(RuntimeError):
-    """The limit of unpublished demo projects is reached."""
+    """The limit of unpublished harvest projects is reached."""
 
 
 def project_limit(upload_limit: int) -> int:
     """Harvest projects allowed for NOMAD's unpublished `upload_limit` per user.
 
-    One project stays free for the state project; never more than
-    `MAX_DEMO_PROJECTS`.
+    One project stays free for the state project.
     """
-    return max(0, min(MAX_DEMO_PROJECTS, upload_limit - 1))
+    return max(0, upload_limit - 1)
 
 
 class Projects(Protocol):
@@ -83,6 +82,9 @@ class Projects(Protocol):
 
     def write_file(self, upload_id: str, path: str, content: bytes) -> None:
         """Write (or replace) a file of a project."""
+
+    def publish(self, upload_id: str) -> None:
+        """Publish a project, once its processing is done. Cannot be undone."""
 
 
 def project_name(concept_record_id: str) -> str:
@@ -212,7 +214,7 @@ def create_project(  # noqa: PLR0913
     references: list[str],
     entries: dict[str, dict[str, Any]] | None = None,
     *,
-    limit: int = MAX_DEMO_PROJECTS,
+    limit: int,
 ) -> tuple[str, bool]:
     """Create the project, or add the zip to an unpublished one with the same name.
 
@@ -221,7 +223,7 @@ def create_project(  # noqa: PLR0913
     Returns the upload ID and whether a new project was created.
 
     Raises:
-        ProjectLimitReached: no new demo project is allowed.
+        ProjectLimitReached: no new harvest project is allowed.
     """
     existing = projects.unpublished_projects()
     if name in existing:
@@ -234,14 +236,48 @@ def create_project(  # noqa: PLR0913
         )
         projects.add(upload_id, zip_path)
         return upload_id, False
-    demo = [n for n in existing if HARVEST_PROJECT.fullmatch(n)]
-    if len(demo) >= limit:
+    harvest = [n for n in existing if HARVEST_PROJECT.fullmatch(n)]
+    if len(harvest) >= limit:
         raise ProjectLimitReached(
-            f"{len(demo)} unpublished {PROJECT_PREFIX}* projects exist "
+            f"{len(harvest)} unpublished {PROJECT_PREFIX}* projects exist "
             f"(limit {limit}); publish or delete some first"
         )
     add_project_metadata(zip_path, references, entries)
     return projects.create(name, zip_path), True
+
+
+def publish_projects(
+    projects: Projects, upload_ids: list[str]
+) -> tuple[list[str], dict[str, str]]:
+    """Publish the user's unpublished harvest projects among `upload_ids`.
+
+    A project that NOMAD refuses stays private with the reason, and the others
+    are still published. Other projects, such as the state project, are never
+    published. Returns the published upload IDs and upload ID → reason.
+    """
+    names = {u: n for n, u in projects.unpublished_projects().items()}
+    published: list[str] = []
+    failed: dict[str, str] = {}
+    for upload_id in dict.fromkeys(upload_ids):
+        if not HARVEST_PROJECT.fullmatch(names.get(upload_id, "")):
+            failed[upload_id] = "not an unpublished harvest project"
+            continue
+        try:
+            projects.publish(upload_id)
+        except Exception as error:  # noqa: BLE001  # the others are still published
+            failed[upload_id] = _error_text(error)
+            continue
+        published.append(upload_id)
+    return published, failed
+
+
+def _error_text(error: Exception) -> str:
+    """NOMAD's `detail` for a refused request, else the error itself."""
+    response = getattr(error, "response", None)
+    try:
+        return str(response.json()["detail"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return str(error) or type(error).__name__
 
 
 def wait_until_idle(is_processing, timeout: float = PROCESSING_TIMEOUT) -> None:
@@ -334,6 +370,14 @@ class RestProjects:
         target = PurePosixPath(path)
         folder = "" if str(target.parent) == "." else str(target.parent)
         self._put(upload_id, folder, target.name, content)
+
+    def publish(self, upload_id: str) -> None:
+        # Without embargo; NOMAD refuses a project that failed processing.
+        wait_until_idle(lambda: self._processing(upload_id))
+        response = self._session.post(
+            f"{self._url}/uploads/{upload_id}/action/publish", timeout=self._timeout
+        )
+        response.raise_for_status()
 
 
 def write_temp_file(name: str, content: bytes) -> Path:

@@ -176,6 +176,15 @@ def _merge_line(merge: dict[str, Any] | None) -> str:
     )
 
 
+def _publish_line(publish: dict[str, Any] | None) -> str:
+    if not publish or publish.get("status") != "ok":
+        return _step(publish)
+    return (
+        f"ok: {len(publish['published'])} published, "
+        f"{len(publish['failed'])} not published"
+    )
+
+
 def render_markdown(report: dict[str, Any]) -> str:
     """The report for people; also the email body."""
     steps = report["steps"]
@@ -197,6 +206,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         ["galaxy", "Galaxy", _galaxy_line(steps.get("galaxy"))],
         ["nomad", "NOMAD projects", _nomad_line(steps.get("nomad"))],
         ["merge", "State", _merge_line(steps.get("merge"))],
+        ["publish", "NOMAD publish", _publish_line(steps.get("publish"))],
     ]
     # The failed step shows "failed"; the steps after it show "not run".
     overview = [
@@ -219,6 +229,10 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     skipped = [[s["record_id"], s["key"], _reason(s)] for s in report["skipped_files"]]
     failed = [[f["record_id"], f["path"], f["error"]] for f in report["failed_files"]]
+    unpublished = [
+        [upload_id, reason]
+        for upload_id, reason in (steps.get("publish") or {}).get("failed", {}).items()
+    ]
     dry_run = ", **dry run** (no NOMAD projects, state unchanged)"
     return (
         "# Zenodo harvest report\n\n"
@@ -238,4 +252,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         + _table(["Record", "File", "Reason"], skipped)
         + "\n## Failed files\n\n"
         + _table(["Record", "File", "Error"], failed)
+        + (
+            "\n## Projects not published\n\n"
+            + _table(["NOMAD upload ID", "Reason"], unpublished)
+            if unpublished
+            else ""
+        )
     )

@@ -162,6 +162,11 @@ def build_work_list(  # noqa: PLR0913
                 "title": record.title,
                 "creators": record.creators,
                 "description_html": record.description_html,
+                # Optional; the Galaxy LLM step reads them as context.
+                "keywords": record.keywords,
+                "related_identifiers": [
+                    item.model_dump() for item in record.related_identifiers
+                ],
                 "download": [_file_entry(file) for file in download],
                 "known_sha256": _known(store, record.concept_record_id, in_projects),
             }
@@ -193,8 +198,8 @@ def batch_work_list(
 ) -> dict[str, Any]:
     """The work list of one batch: the run's work list with only these records.
 
-    It gets the batch's own `run_id` and `known_sha256` read again, so raw
-    files handled by an earlier batch of the same run are not converted again.
+    It gets the batch's own `run_id` and `known_sha256` read from the state
+    again, so a raw file already converted in this run is skipped.
     """
     in_projects = set(in_projects)
     wanted = set(record_ids)
