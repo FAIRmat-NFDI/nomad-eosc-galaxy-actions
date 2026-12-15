@@ -1,4 +1,4 @@
-# Tutorial
+# Find peaks in an XPS spectrum
 
 ## Who is this tutorial for?
 
@@ -16,7 +16,7 @@ You will know
 
 - how to invoke the Galaxy peak finding workflow with and without NOMAD
 
-Throughout this tutorial you'll be running `find_peaks`, the one NOMAD Action this plugin currently implements: it sends an XPS spectrum to Galaxy for peak finding and links the annotated result back into NOMAD. It's an *example* Action, not the only kind possible — the underlying NOMAD Actions interface is generic, and `find_peaks` is here to demonstrate the NOMAD ↔ Galaxy round trip end to end, concretely. See [What this plugin does](../index.md#what-this-plugin-does) for the broader picture.
+Throughout this tutorial you'll be running `find_peaks`, one of the NOMAD Actions of this plugin: it sends an XPS spectrum to Galaxy for peak finding and links the annotated result back into NOMAD. It's an *example* Action, not the only kind possible — the underlying NOMAD Actions interface is generic, and `find_peaks` is here to demonstrate the NOMAD ↔ Galaxy round trip end to end, concretely. See [What this plugin does](../index.md#what-this-plugin-does) for the broader picture.
 
 ## Part 1: check the Galaxy round trip, no NOMAD required
 
@@ -100,8 +100,14 @@ Don't have an NXxps file handy? On the *Uploads* page, **Add example uploads** i
 
 2. Open the XPS spectrum's entry in the NOMAD GUI and copy its `entry_id` from the overview page.
 
-3. In the main menu, open **Actions** and start a new run of **find_peaks_action** (or use the **Run action** button on the upload itself). NOMAD auto-generates the form from the workflow's own input model — fill in `spectrum_entry_id` (from step 2), a Galaxy API key, and optionally `prominence`/`distance`/`height`, then run it. (Triggering happens here, through NOMAD's generic Actions form, rather than through a bespoke schema entry — see [Explanation](../explanation/explanation.md#handling-secrets) for why.)
+3. In the main menu, open **Actions** and start a new run of **find_peaks_action** (or use the **Run action** button on the upload itself). NOMAD auto-generates the form from the workflow's own input model — fill in `spectrum_entry_id` (from step 2), a Galaxy API key, and optionally `prominence`/`distance`/`height`, then run it. (Triggering happens here, through NOMAD's generic Actions form, rather than through a bespoke schema entry — see [Explanation > Find peaks](../explanation/find_peaks.md#handling-secrets) for why.)
 
 4. Watch its status in the Actions view move to `COMPLETED`. Behind the scenes this is running exactly the same steps as Part 1, plus reading the spectrum from NOMAD's upload storage first and writing the result back into NOMAD's upload storage last.
 
 5. A new entry now exists in the upload: the original spectrum's data, with peaks added as an `NXfit`/`NXpeak` group, fully searchable like any other NOMAD quantity.
+
+## Related pages
+
+- [How-to guides > Find peaks in a spectrum](../how_to/find_peaks.md)
+- [Explanation > Find peaks](../explanation/find_peaks.md)
+- [Tutorials > Harvest SPM datasets from Zenodo](zenodo_harvest.md)
