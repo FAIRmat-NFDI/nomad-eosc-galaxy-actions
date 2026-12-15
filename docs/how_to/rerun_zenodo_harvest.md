@@ -19,7 +19,7 @@ The rest of this page explains why, case by case.
 
 ## Find the cause
 
-1. **Report.** A failed run still writes its report (`report.md`) with the failed step and the error. Find it in the email (subject ending in `: run failed`), in your project `zenodo_harvest_state` under `reports/`, or in the run folder.
+1. **Report.** A failed run still writes its report (`report.md`) with the failed step and the error. Find it in your project `zenodo_harvest_state` under `reports/`, or in the run folder.
 2. **Action logs.** Open the Action under **Actions** and read its logs.
 3. **Galaxy history.** The error names the Galaxy invocation and history when the failure is on the Galaxy side. Open the history and look for red (failed) or paused jobs.
 

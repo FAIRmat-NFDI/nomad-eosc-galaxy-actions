@@ -82,7 +82,6 @@ external_id = zenodo:<concept record ID>:sha256:<raw file SHA-256>
 
 ### The report
 
-- **Email:** sent to the email address of your NOMAD account, if NOMAD's mail is set up.
 - **State project:** your project `zenodo_harvest_state` has `reports/<start time in UTC>/report.md` and `report.json` for each real run. Open them in the project's file browser.
 - **Action artifacts:** `report.json` and `report.md` in the run folder.
 

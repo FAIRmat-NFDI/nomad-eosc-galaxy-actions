@@ -59,8 +59,6 @@ nomad:
   config:
     api:
       uploadLimit: 1000        # becomes services.upload_limit
-    mail:
-      enabled: true            # needed for the report email
     plugins:
       entry_points:
         options:
@@ -102,19 +100,15 @@ services:
 
 Records over the limit are left out (`project_limit` in the report) and handled by a later run, after projects are published or deleted.
 
-## Send the report email
+## Change the local state folder
 
-The report is sent with NOMAD's own mail server: the [`mail` section of `nomad.yaml`](https://docs.nomad-lab.eu/reference/config.html#mail){:target="_blank" rel="noopener"}. Set `mail.enabled`, `mail.host` and `mail.from_address`. Without `mail.enabled`, no email is sent; the report is still in the user's state project. The email goes to the address of the user's NOMAD account.
+Each user's state is kept in their NOMAD project `zenodo_harvest_state`. It is read from there before each run and written back after, so no extra volume is needed for it.
 
-## Keep the state on a mounted volume
-
-By default, the per-user states and the checksum index are kept in NOMAD's action artifacts folder (`<fs.actions>/artifacts/zenodo_harvest`). To keep them elsewhere, for example on a backed-up volume, set `state_dir` in your installation file:
+The worker also keeps a local folder, by default `<fs.actions>/artifacts/zenodo_harvest`. It holds the working copy of each state, the active-run mark of each user and `checksum_index.json`. The checksum index is only in this folder: if the folder is lost, the duplicate check across projects starts empty. To use another folder, set `state_dir` in your installation file:
 
 ```json
 {"state_dir": "/data/zenodo_harvest"}
 ```
-
-The state that counts is the copy in each user's NOMAD project `zenodo_harvest_state`. The local file is a working copy that is read again from that project before each run.
 
 ## Create the projects in another NOMAD
 

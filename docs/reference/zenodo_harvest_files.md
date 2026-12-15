@@ -12,6 +12,27 @@ The files the `zenodo_harvest` Action and its Galaxy workflow write and read, wi
 | **Each NOMAD project `zenodo_<concept record ID>`** | `nomad.json`, `<version folder>/zenodo_harvest.json` |
 | **Galaxy history** `zenodo-harvest-<run ID>-batch-NNN` | Everything the workflow writes, including the context bundles |
 
+## Who writes each file
+
+Two programs write the files:
+
+- **The Action**: its steps are Python functions that the NOMAD worker runs. [Temporal](https://docs.temporal.io/activities){:target="_blank" rel="noopener"} starts them in order and repeats a failed one; it keeps the run's progress, but writes none of these files.
+- **The Galaxy workflow**: its tools write their outputs into the Galaxy history.
+
+| File | Written by | Changed later by |
+|---|---|---|
+| `run_config.json` | Action, `prepare_run` | — |
+| `active_run.json` | Action, `prepare_run` | removed by `finish_run` |
+| `candidates.json` | Action, `search_zenodo` | — |
+| `work_list.json`, `skipped_files.json` | Action, `build_work_list` (run) and `prepare_batch` (batch) | — |
+| Context bundle, `manifest.json` | Galaxy, `zenodo_nomad_download` tool | — |
+| `results.json`, project zips | Galaxy, `nexus_report_builder` tool | — |
+| `duplicates.json` | Action, `fetch_manifest` | — |
+| `nomad.json`, `zenodo_harvest.json` | Action, `create_projects` (added to each project zip) | — |
+| `state.json` | Action, `build_work_list` (NOMAD sync) and `merge_state` | copied to and from the state project by the Action |
+| `checksum_index.json` | Action, `merge_state` | — |
+| `report.json`, `report.md` | Action, `write_report` | — |
+
 The files in the order a run writes them:
 
 ```mermaid
@@ -145,7 +166,7 @@ A skipped or failed archive has no rows in `files`.
 
 ## Context bundle
 
-One JSON per raw file, from the `download` step to the ELN tools. It stays in Galaxy.
+One JSON per raw file, from the `download` step (`zenodo_nomad_download`) to the ELN tools. It stays in Galaxy.
 
 ```json
 {
@@ -243,7 +264,7 @@ The raw files in the harvest projects of all users, for the duplicate check. Wri
 
 ## `active_run.json`
 
-Marks the user's running harvest, so a second run of the same user stops at once.
+Marks the user's running harvest, so a second run of the same user stops at once. Written by `prepare_run` and removed by `finish_run`.
 
 | Key | Meaning |
 |---|---|
@@ -252,7 +273,7 @@ Marks the user's running harvest, so a second run of the same user stops at once
 
 ## `duplicates.json`
 
-Per batch: the raw files Galaxy skipped because one of your projects already has them.
+Per batch: the raw files Galaxy skipped because one of your projects already has them. Written by `fetch_manifest`.
 
 | Key | Meaning |
 |---|---|
@@ -260,7 +281,7 @@ Per batch: the raw files Galaxy skipped because one of your projects already has
 
 ## `report.json` and `report.md`
 
-The run's report. Also emailed (`report.md` as the text, `report.json` attached) and copied into the state project. The email subject is `Zenodo harvest report <date>`, ending in `: run failed` for a failed run.
+The run's report. Written by `write_report` and copied into the state project.
 
 | Key | Meaning |
 |---|---|
@@ -275,7 +296,7 @@ The run's report. Also emailed (`report.md` as the text, `report.json` attached)
 
 ## `nomad.json`
 
-In the root of each project. NOMAD reads it to set the project's references and the metadata of each entry ([NOMAD: upload metadata](https://docs.nomad-lab.eu/howto/manage/gui/upload.html){:target="_blank" rel="noopener"}).
+In the root of each project. NOMAD reads it to set the project's references and the metadata of each entry ([NOMAD: upload metadata](https://docs.nomad-lab.eu/howto/manage/gui/upload.html){:target="_blank" rel="noopener"}). Written by `create_projects`.
 
 ```json
 {
@@ -297,7 +318,7 @@ In the root of each project. NOMAD reads it to set the project's references and 
 
 ## `zenodo_harvest.json`
 
-One per version folder of a project: the Zenodo record and the checksums of its files.
+One per version folder of a project: the Zenodo record and the checksums of its files. Written by `create_projects`.
 
 | Key | Meaning |
 |---|---|

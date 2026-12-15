@@ -13,7 +13,7 @@ The plugin has two Actions:
 | `find_peaks` | An XPS entry in NOMAD | Finds the peaks of the spectrum | A new entry with the peaks, in the same project |
 | `zenodo_harvest` | Open datasets on [Zenodo](https://zenodo.org){:target="_blank" rel="noopener"} | Downloads the files, builds the metadata (ELN), converts raw SPM files to NeXus | One project per Zenodo dataset, linked to its DOI |
 
-### `find_peaks`: XPS peak finding
+### `find_peaks` Action: XPS peak finding
 
 `find_peaks` sends an XPS spectrum to a Galaxy workflow bundling its [`XPS peak finding` tool](https://usegalaxy.eu/?tool_id=pynxtools_peak_finding){:target="_blank" rel="noopener"} (built on [`pynxtools-xps`](https://github.com/FAIRmat-NFDI/pynxtools-xps){:target="_blank" rel="noopener"}) for peak detection, and links the annotated result back into NOMAD as a new entry once the Galaxy run completes.
 
@@ -25,7 +25,7 @@ Entry in NOMAD --> Action trigger --> NOMAD Action --> Galaxy workflow run
 New NOMAD entry <-------------------------------------------┘
 ```
 
-### `zenodo_harvest`: SPM datasets from Zenodo
+### `zenodo_harvest` Action: SPM datasets from Zenodo
 
 `zenodo_harvest` finds openly licensed scanning probe microscopy (SPM) datasets on Zenodo, for example STM, STS and AFM data. A Galaxy workflow downloads them, fills an electronic lab notebook (ELN) for each raw file (optionally with a large language model, LLM) and converts the raw files to [NeXus](https://www.nexusformat.org){:target="_blank" rel="noopener"} with [`pynxtools-spm`](https://github.com/FAIRmat-NFDI/pynxtools-spm){:target="_blank" rel="noopener"}. The Action stores each dataset as a NOMAD project that links back to its Zenodo DOI. It remembers what it has done, so a weekly run only handles new files.
 

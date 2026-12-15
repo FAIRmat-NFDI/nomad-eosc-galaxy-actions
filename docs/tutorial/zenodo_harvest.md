@@ -95,7 +95,6 @@ A red job is not always a problem: the workflow puts a fixed file in place of a 
 Back in NOMAD, wait until the Action shows `COMPLETED`. Then:
 
 - Open the Action. Its result lists the Galaxy history and the number of files, and shows the NOMAD step as skipped with the reason `dry_run`. Its logs name the Galaxy invocation.
-- If NOMAD's mail is set up, you get the report by email, titled `Zenodo harvest report <date>`.
 
 Your **Projects** list has no new `zenodo_*` project yet. That is the point of a dry run.
 

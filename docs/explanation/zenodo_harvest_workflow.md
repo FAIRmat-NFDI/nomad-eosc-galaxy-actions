@@ -108,7 +108,7 @@ The Action does not import or look up the workflow. For each batch it:
 3. uploads `work_list.json` into it;
 4. starts the workflow with the inputs `work list`, `use llm` and `llm model`, found by their **labels**, not by step numbers. So the workflow can be edited without breaking the Action, as long as the labels stay.
 
-## 1. Download: `zenodo_nomad_download`
+## 1. Download: `zenodo_nomad_download` tool
 
 **Input:** `work_list.json` from the Action. It lists, per Zenodo record, the files to download (`key`, `size`, `md5`), the record's metadata, and `known_sha256`: raw files that must not be converted again. It also holds the rules to classify files (`raw_extensions`, `context_extensions`, `ignore_patterns`) and the size limits (`limits`). See [Reference > Zenodo harvest files > `work_list.json`](../reference/zenodo_harvest_files.md#work_listjson).
 
@@ -139,7 +139,7 @@ The manifest and bundle keys are in [Reference > Zenodo harvest files](../refere
 
 The manifest's `tool_version` is the converter's ID and version (the download step's `pipeline_version`). When it changes, the Action converts the files that failed before once more.
 
-## 2. ELN files: `pynxtools_spm_eln_files`
+## 2. ELN files: `pynxtools_spm_eln_files` tool
 
 The ELN tools hold no knowledge about SPM. That knowledge comes from [`pynxtools-spm`](https://github.com/FAIRmat-NFDI/pynxtools-spm){:target="_blank" rel="noopener"} as two files, written once per run:
 
@@ -177,7 +177,7 @@ literal:   # value must stand in its quote
 
 The optional workflow inputs `eln rules` and `eln instructions` replace these files for one run, for example to test a fix before it goes into `pynxtools-spm`.
 
-## 3. Raw file header: `spm_raw_header`
+## 3. Raw file header: `spm_raw_header` tool
 
 Reads each raw file's header (its metadata) with [gwyddionpy](https://github.com/FAIRmat-NFDI/gwyddionPy){:target="_blank" rel="noopener"} and writes it as JSON. gwyddionpy reads many SPM formats, also binary ones. For a file it cannot read, the tool writes the file's leading text. The ELN tools use the header to detect the technique and to check LLM quotes.
 
@@ -214,7 +214,7 @@ flowchart TB
 
 The idea: first fill what rules can find, then let the LLM fill only the empty fields, and keep an LLM value only if its quote is found in the dataset's own files. Nothing is guessed.
 
-### 4a. `nexus_llm_input`, stage `detect`
+### 4a. `nexus_llm_input` tool, stage `detect`
 
 Writes the input of the detection job for one raw file.
 
@@ -228,7 +228,7 @@ Writes the input of the detection job for one raw file.
 
 The tool stops if a section is missing, or if it misses a technique, field or allowed value of the rules. So the two files stay in step.
 
-### 4b. `llm_hub`, detection job
+### 4b. `llm_hub` tool, detection job
 
 Sends the text files and a fixed prompt to the model in `llm model` (a *multimodal* model of the Galaxy server, that is, one that reads text and images, for example `mistral-medium-3.5-e-infra.cz` on usegalaxy.eu), at temperature 0. LLM Hub sends one chat request to the server's LLM service. The answer is a Markdown file with two YAML blocks: the values, and the evidence for each value.
 
@@ -251,7 +251,7 @@ evidence:
 
 The step is skipped when `use llm` is off.
 
-### 4c. `nexus_eln_builder`
+### 4c. `nexus_eln_builder` tool
 
 Builds the *rule ELN*: every value that rules can find, and nothing else.
 
@@ -287,7 +287,7 @@ User:
 scan_mode: constant current
 ```
 
-### 5a. `nexus_llm_input`, stage `eln`
+### 5a. `nexus_llm_input` tool, stage `eln`
 
 Writes the input of the ELN job for one raw file.
 
@@ -296,7 +296,7 @@ Writes the input of the ELN job for one raw file.
 
 Without a known definition, only `base_eln.txt` is written.
 
-### 5b. `llm_hub`, ELN job
+### 5b. `llm_hub` tool, ELN job
 
 Same as the detection job, with the ELN text files. The answer has the same two YAML blocks: the ELN keys with values, and the evidence per dotted field path, for example:
 
@@ -314,7 +314,7 @@ evidence:
 ```
 ````
 
-### 5c. `nexus_eln_llm_merge`
+### 5c. `nexus_eln_llm_merge` tool
 
 Checks the LLM answer and merges the values that pass into the rule ELN.
 
@@ -336,7 +336,7 @@ Without an answer (LLM off, skipped step, or no YAML in the answer), the output 
 
 Both `llm_hub` steps are skipped. The builder then takes the technique from the header markers or the extension, and the merge step returns the rule ELN unchanged. Turn the LLM off on a Galaxy server without LLM Hub models, for example a local test Galaxy.
 
-## 6. Convert: `pynxtools_spm_converter`
+## 6. Convert: `pynxtools_spm_converter` tool
 
 Converts each raw file and its `eln_data.yaml` to a NeXus file with [pynxtools](https://github.com/FAIRmat-NFDI/pynxtools){:target="_blank" rel="noopener"} and the `spm` reader. The NeXus definition comes from the ELN (`nxdl: auto`).
 
@@ -354,7 +354,7 @@ Converts each raw file and its `eln_data.yaml` to a NeXus file with [pynxtools](
 }
 ```
 
-## 7. Report: `nexus_report_builder`
+## 7. Report: `nexus_report_builder` tool
 
 Joins the manifest with the converter's outputs by SHA-256 and writes:
 

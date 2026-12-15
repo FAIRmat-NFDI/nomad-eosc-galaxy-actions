@@ -58,7 +58,7 @@ The harvest config holds the defaults of the form and the settings only an admin
 | `eln_user` | `true` | no | Write the user who runs the harvest (name, email, affiliation) into the ELNs. It is sent to Galaxy in the work list. |
 | `llm_model` | `mistral-medium-3.5-e-infra.cz` | yes | LLM Hub model used when the form's model is empty. |
 | `nomad_url` | empty | no | NOMAD API URL (ending in `/api/v1`) where projects are created, with the worker's `NOMAD_PAT`. Empty means the NOMAD that runs the Action. |
-| `state_dir` | empty | no | Folder of the per-user states and the checksum index, for example a mounted volume. Empty means NOMAD's action artifacts folder (`<fs.actions>/artifacts/zenodo_harvest`). |
+| `state_dir` | empty | no | Local folder of the state working copies, the active-run marks and the checksum index. The state itself is kept in each user's NOMAD project `zenodo_harvest_state`. Empty means NOMAD's action artifacts folder (`<fs.actions>/artifacts/zenodo_harvest`). |
 
 ## Entry point option
 
@@ -74,7 +74,6 @@ Set in `nomad.yaml` under the entry point `nomad_eosc_galaxy_actions.actions.zen
 | Setting in `nomad.yaml` | Used for |
 |---|---|
 | `services.upload_limit` (default 10) | The harvest keeps at most `upload_limit - 1` unpublished `zenodo_*` projects per user. |
-| `mail` section ([NOMAD config: mail](https://docs.nomad-lab.eu/reference/config.html#mail){:target="_blank" rel="noopener"}) | Sending the report email. Without `mail.enabled`, no email is sent; with it, `mail.host` and `mail.from_address` are needed too. |
 | `temporal.payload_codec_key` | Encrypting the form's secrets in development mode. At least 32 characters. |
 
 ## Environment variables

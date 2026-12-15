@@ -39,7 +39,7 @@ flowchart TB
     pub["publish_projects<br/>only with publish on"]
     pb --> run --> poll --> collect --> fm --> fp --> cp --> ms --> pub
   end
-  report["write_report, email_report<br/>report.json, report.md"]
+  report["write_report<br/>report.json, report.md"]
   finish["finish_run<br/>remove the lock"]
   prepare --> search --> plan --> batch --> report --> finish
 ```
@@ -48,7 +48,7 @@ flowchart TB
 2. **Search.** It searches Zenodo with `zenodo_query`, or reads only the records in `zenodo_record_ids`. Records that are not open access, have a license outside `licenses`, or have no raw file or `.zip` archive are rejected with a reason.
 3. **Plan.** It asks NOMAD which raw files of these records already have entries, updates the state, and writes the *work list*: the files Galaxy must download. Files that are done are left out (see [How the Action knows what is done](#how-the-action-knows-what-is-done)).
 4. **Batches.** It sends the records to Galaxy in batches of `records_per_work_list` records, one batch after the other. For each batch it waits for the Galaxy run, downloads the outputs, creates the projects and saves the state.
-5. **Report.** It writes `report.json` and `report.md`, copies them into the state project, and emails them to the user if NOMAD's mail is set up.
+5. **Report.** It writes `report.json` and `report.md`, and copies them into the state project.
 6. **Finish.** It removes the lock, also after a failure or a **Stop**.
 
 The files of each step are listed in [Reference > Zenodo harvest files](../reference/zenodo_harvest_files.md).
@@ -165,7 +165,7 @@ The Action is built so that a failure loses as little work as possible:
 - Temporal tries each step up to 3 times before the run fails.
 - Each batch saves its state on its own, so finished batches stay done.
 - Creating a project is safe to repeat. An unpublished project with the same name gets the files again; no second project is made.
-- A failed run still writes and emails its report, with the failed step and the error.
+- A failed run still writes its report, with the failed step and the error.
 
 What exactly happens when you start a failed harvest again is described in [How-to guides > Rerun a failed Zenodo harvest](../how_to/rerun_zenodo_harvest.md).
 
