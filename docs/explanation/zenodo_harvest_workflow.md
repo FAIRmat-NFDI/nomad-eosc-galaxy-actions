@@ -12,7 +12,7 @@ Most steps run once per raw file. Galaxy calls this *mapping over a collection*:
 
 ```mermaid
 flowchart LR
-  action(["NOMAD Action"]):::ext
+  start(["NOMAD Action"]):::ext
   dl["1 Download<br/>zenodo_nomad_download"]:::dl
   files["2 ELN files<br/>pynxtools_spm_eln_files"]:::spm
   head["3 Raw file header<br/>spm_raw_header"]:::spm
@@ -20,9 +20,10 @@ flowchart LR
   eln["5 Build and fill the ELN<br/>(rules, then LLM)"]:::eln
   conv["6 Convert<br/>pynxtools_spm_converter"]:::spm
   rep["7 Report<br/>nexus_report_builder"]:::rep
-  action -->|work list| dl --> head --> det --> eln --> conv --> rep
+  back(["NOMAD Action"]):::ext
+  start -->|work list| dl --> head --> det --> eln --> conv --> rep
   files --> det & eln
-  rep -->|manifest, results, projects| action
+  rep -->|manifest, results, projects| back
   classDef dl fill:#cfe2ff,stroke:#3d6fb4,color:#000
   classDef spm fill:#d1f0d1,stroke:#3c8c3c,color:#000
   classDef eln fill:#fff1c2,stroke:#b38f00,color:#000
@@ -186,28 +187,24 @@ Reads each raw file's header (its metadata) with [gwyddionpy](https://github.com
 The converter needs an *ELN* (`eln_data.yaml`) next to each raw file: metadata that the raw file does not hold, such as the technique, the NeXus definition, the sample and the user. Five steps build it. Three are from the `nexus_eln` tools and two are [LLM Hub](https://galaxyproject.org/news/2025-10-10-llm-hub/){:target="_blank" rel="noopener"} jobs:
 
 ```mermaid
-flowchart TB
-  bundle[/"context bundle<br/>(download)"/]
-  header[/"header JSON<br/>(spm_raw_header)"/]
-  rules[/"eln_rules.yaml, eln_instructions.md<br/>(eln_files)"/]
-  detect_in["nexus_llm_input<br/>stage: detect"]:::eln
-  llm1["llm_hub<br/>detection job"]:::llm
-  builder["nexus_eln_builder"]:::eln
-  eln_in["nexus_llm_input<br/>stage: eln"]:::eln
-  llm2["llm_hub<br/>ELN job"]:::llm
-  merge["nexus_eln_llm_merge"]:::eln
+flowchart LR
+  inputs[/"context bundle, header JSON,<br/>eln_rules.yaml, eln_instructions.md"/]
+  subgraph detect["4 Detection"]
+    direction TB
+    detect_in["nexus_llm_input<br/>stage: detect"]:::eln
+    llm1["llm_hub<br/>detection job"]:::llm
+    builder["nexus_eln_builder"]:::eln
+    detect_in -->|text files| llm1 -->|technique, scan mode| builder
+  end
+  subgraph fill["5 ELN"]
+    direction TB
+    eln_in["nexus_llm_input<br/>stage: eln"]:::eln
+    llm2["llm_hub<br/>ELN job"]:::llm
+    merge["nexus_eln_llm_merge"]:::eln
+    eln_in -->|text files| llm2 -->|ELN values| merge
+  end
   out[/"eln_data.yaml<br/>(to the converter)"/]
-  bundle & header & rules --> detect_in
-  detect_in -->|"text files: Detection section,<br/>header, record.txt, context texts"| llm1
-  llm1 -->|"answer: technique,<br/>scan mode, quotes"| builder
-  bundle & header & rules --> builder
-  builder -->|rule ELN| eln_in
-  bundle & header & rules --> eln_in
-  eln_in -->|"text files: Common + NX section + Output,<br/>base_eln.txt, header, record.txt, context texts"| llm2
-  llm2 -->|"answer: ELN values, quotes"| merge
-  builder -->|rule ELN| merge
-  bundle & header & rules --> merge
-  merge --> out
+  inputs --> detect -->|rule ELN| fill --> out
   classDef eln fill:#fff1c2,stroke:#b38f00,color:#000
   classDef llm fill:#f6d5f0,stroke:#9c3d8c,color:#000
 ```

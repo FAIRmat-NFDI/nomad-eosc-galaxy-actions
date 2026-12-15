@@ -22,26 +22,43 @@ The rule behind this split: **NOMAD decides, Galaxy computes, and only NOMAD wri
 Each box below is one Temporal *activity* (a step that is retried by itself when it fails).
 
 ```mermaid
-flowchart TB
-  prepare["prepare_run<br/>lock, run folder, run_config.json"]
-  search["search_zenodo<br/>candidates.json"]
-  plan["build_work_list<br/>ask NOMAD, compare with the state<br/>work_list.json, skipped_files.json"]
-  subgraph batch["for each batch of records"]
+flowchart LR
+  subgraph before["Before"]
     direction TB
-    pb["prepare_batch<br/>batch-NNN/work_list.json"]
-    run["run_galaxy<br/>new history, start the workflow"]
-    poll["poll_galaxy<br/>until the run ends"]
-    collect["collect_galaxy_outputs"]
-    fm["fetch_manifest<br/>manifest.json, results.json"]
-    fp["fetch_projects<br/>project zips"]
-    cp["create_projects<br/>zenodo_&lt;concept record ID&gt;"]
-    ms["merge_state<br/>state.json, checksum index"]
-    pub["publish_projects<br/>only with publish on"]
-    pb --> run --> poll --> collect --> fm --> fp --> cp --> ms --> pub
+    prepare["prepare_run<br/>lock, run_config.json"]
+    search["search_zenodo<br/>candidates.json"]
+    plan["build_work_list<br/>work_list.json, skipped_files.json"]
+    prepare --> search --> plan
   end
-  report["write_report<br/>report.json, report.md"]
-  finish["finish_run<br/>remove the lock"]
-  prepare --> search --> plan --> batch --> report --> finish
+  subgraph batch["For each batch of records"]
+    direction LR
+    subgraph galaxy["Galaxy"]
+      direction TB
+      pb["prepare_batch<br/>batch-NNN/work_list.json"]
+      run["run_galaxy<br/>start the workflow"]
+      poll["poll_galaxy<br/>until the run ends"]
+      collect["collect_galaxy_outputs"]
+      pb --> run --> poll --> collect
+    end
+    subgraph nomad["NOMAD"]
+      direction TB
+      fm["fetch_manifest<br/>manifest.json, results.json"]
+      fp["fetch_projects<br/>project zips"]
+      cp["create_projects<br/>zenodo_&lt;concept record ID&gt;"]
+      ms["merge_state<br/>state.json, checksum index"]
+      pub["publish_projects<br/>only with publish on"]
+      fm --> fp --> cp --> ms --> pub
+    end
+    galaxy --> nomad
+  end
+  subgraph after["After"]
+    direction TB
+    report["write_report<br/>report.json, report.md"]
+    finish["finish_run<br/>remove the lock"]
+    report --> finish
+  end
+  before --> batch
+  batch --> after
 ```
 
 1. **Prepare.** The Action marks the run as the user's active run (`active_run.json`), so a second run of the same user stops at once. It writes the run's settings to `run_config.json`.
