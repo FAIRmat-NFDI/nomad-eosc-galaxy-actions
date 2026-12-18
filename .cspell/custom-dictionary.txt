@@ -16,7 +16,10 @@ Markus
 NFDI
 pdftotext
 Pielsticker
+bacteri
 bioblend
+biofouling
+biomed
 cpuworker
 datamodel
 defn
@@ -24,6 +27,7 @@ eosc
 galaxyproject
 harr
 inspectable
+liposome
 lukaspie
 mainfile
 metainfo

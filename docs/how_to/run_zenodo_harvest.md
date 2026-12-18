@@ -30,8 +30,6 @@ To keep the run small, leave `max_records` at 1. Records with nothing new do not
 
 Zenodo has no reliable field for the research domain. This example query finds records by the type of the files they hold, and leaves out other domains with `AND NOT`. Put it in `zenodo_query` and leave `zenodo_record_ids` empty.
 
-<!-- cspell:ignore bacteri biomed biofouling liposome -->
-
 ```text
 (filetype:(sxm OR sm4 OR spm) OR (filetype:flt AND (AFM OR "atomic force"))) AND NOT (protein* OR DNA OR cell OR cells OR cellular OR bacteri* OR biology OR biological OR biomed* OR biofouling OR virus OR SARS OR peptide* OR liposome* OR medic* OR clinic* OR language* OR NLP OR earthquake OR ocean OR climate)
 ```
