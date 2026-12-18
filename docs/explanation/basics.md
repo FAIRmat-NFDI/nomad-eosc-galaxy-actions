@@ -1,14 +1,14 @@
 # NOMAD, Galaxy and Actions
 
-This page assumes no prior knowledge of either NOMAD or Galaxy. It's written for readers who know either a bit of NOMAD but not Galaxy, vice-versa, or none of the two. It is, however, particularly helpful for the Galaxy team building and maintaining the tools and workflow this plugin calls.
+This page assumes no prior knowledge of either NOMAD or Galaxy. It's written for readers who know either a bit of NOMAD but not Galaxy, vice-versa, or none of the two. It is, however, particularly helpful for the Galaxy team maintaining the tools and workflow this plugin calls.
 
-## What NOMAD is, briefly
+## What NOMAD is
 
-[NOMAD](https://nomad-lab.eu){:target="_blank" rel="noopener"} is FAIRmat's research data platform for materials science. It stores data (an **entry**) together with a structured, searchable description of it, not just an opaque file. Entries live inside an **upload** (NOMAD's GUI calls this a *project*), the unit a user manages together — it's roughly analogous to a Galaxy **history**, in that it's the container a user's related datasets live in.
+[NOMAD](https://nomad-lab.eu){:target="_blank" rel="noopener"} is FAIRmat's research data platform for materials science. It stores data (an **entry**) together with a structured, searchable description of it, not just an opaque file. Entries live inside a **project** (alternatively called *upload*), the unit a user manages together — it's roughly analogous to a Galaxy **history**, in that it's the container a user's related datasets live in.
 
-## What Galaxy is, briefly
+## What Galaxy is
 
-[Galaxy](https://usegalaxy.eu){:target="_blank" rel="noopener"} is a web-based platform for running scientific computing **workflows** without writing code. A **tool** wraps one command-line program behind a form; a **workflow** chains several tools together, with one tool's outputs feeding the next tool's inputs. Running a workflow against a given set of inputs is an **invocation** — Galaxy schedules and runs it on its own compute backend, and reports back which step is queued, running, or done. A user's uploaded files and workflow results live in a **history**, the role NOMAD's **upload** plays on the NOMAD side. This NOMAD plugin talks to Galaxy the same way a human would through the Galaxy GUI, just through its REST API (via [`bioblend`](https://bioblend.readthedocs.io/){:target="_blank" rel="noopener"}) instead of clicking: upload a file into a history, invoke a workflow, poll the invocation, and download the resulting dataset.
+[Galaxy](https://usegalaxy.eu){:target="_blank" rel="noopener"} is a web-based platform for running scientific computing **workflows** without writing code. A **tool** wraps one command-line program behind a form; a **workflow** chains several tools together, with one tool's outputs feeding the next tool's inputs. Running a workflow against a given set of inputs is an **invocation** — Galaxy schedules and runs it on its own compute backend, and reports back which step is queued, running, or done. A user's uploaded files and workflow results live in a **history**, the role NOMAD's **project** plays on the NOMAD side. This NOMAD plugin talks to Galaxy the same way a human would through the Galaxy GUI, just through its REST API (via [`bioblend`](https://bioblend.readthedocs.io/){:target="_blank" rel="noopener"}) instead of clicking: upload a file into a history, invoke a workflow, poll the invocation, and download the resulting dataset.
 
 ## What a NOMAD Action is
 
