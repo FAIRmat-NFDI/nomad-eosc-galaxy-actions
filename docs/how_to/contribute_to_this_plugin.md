@@ -97,7 +97,7 @@ Unit tests are written with [pytest](https://docs.pytest.org/en/stable/){:target
 pytest -sv tests
 ```
 
-The Galaxy round trip itself isn't exercised by the unit test suite — it needs a real Galaxy account. `scripts/test_galaxy_roundtrip.py` covers that separately; see the [tutorial](../tutorial/tutorial.md).
+The Galaxy round trip itself isn't exercised by the unit test suite — it needs a real Galaxy account. `scripts/test_galaxy_roundtrip.py` covers that separately; see the [tutorial](../tutorial/find_peaks.md).
 
 ## Contributing on GitHub
 
