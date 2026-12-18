@@ -1,6 +1,6 @@
 # Run a Zenodo harvest
 
-This guide shows common ways to run the **ZenodoHarvestAction**: a safe test, chosen records, a weekly series, publishing, and finding the results. For a first walk-through, see [Tutorials > Harvest SPM datasets from Zenodo](../tutorial/zenodo_harvest.md). Every form field is listed in [Reference > Zenodo harvest settings > Form fields](../reference/zenodo_harvest.md#form-fields).
+This guide shows common ways to run the **ZenodoHarvestAction**: a safe test, chosen records, a materials science search, a weekly series, publishing, and finding the results. For a first walk-through, see [Tutorials > Harvest SPM datasets from Zenodo](../tutorial/zenodo_harvest.md). Every form field is listed in [Reference > Zenodo harvest settings > Form fields](../reference/zenodo_harvest.md#form-fields).
 
 ## Prerequisites
 
@@ -25,6 +25,18 @@ Turn on `dry_run`. The run searches Zenodo, plans, and runs Galaxy, but it creat
 Put the Zenodo record IDs in `zenodo_record_ids`, for example `15147607`. The query is then not used. A concept record ID means its latest version.
 
 To keep the run small, leave `max_records` at 1. Records with nothing new do not count towards this limit.
+
+## Search for materials science records
+
+Zenodo has no reliable field for the research domain. This example query finds records by the type of the files they hold, and leaves out other domains with `AND NOT`. Put it in `zenodo_query` and leave `zenodo_record_ids` empty.
+
+```text
+(filetype:(sxm OR sm4 OR spm) OR (filetype:flt AND (AFM OR "atomic force"))) AND NOT (protein* OR DNA OR cell OR cells OR cellular OR bacteri* OR biology OR biological OR biomed* OR biofouling OR virus OR SARS OR peptide* OR liposome* OR medic* OR clinic* OR language* OR NLP OR earthquake OR ocean OR climate)
+```
+
+- `filetype:` finds records with Nanonis `.sxm`, Omicron `.sm4` and Bruker `.spm` files. Bruker `.flt` files count only for AFM records, because other fields use the same extension.
+- The `AND NOT` words leave out biology, medicine, language models and earth science. On 2026-12-13, the query found 39 new records, all with SPM files.
+- Zenodo answers with HTTP 500 when a query has too many terms. Keep the `AND NOT` list short.
 
 ## Harvest more records per run
 
