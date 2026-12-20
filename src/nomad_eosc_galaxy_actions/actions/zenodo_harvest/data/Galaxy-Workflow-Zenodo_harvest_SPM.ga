@@ -2,7 +2,7 @@
     "name": "Zenodo harvest for SPM data",
     "a_galaxy_workflow": "true",
     "format-version": "0.1",
-    "annotation": "Downloads the files of a work list from Zenodo, reads each raw SPM file's header, finds its\ntechnique, builds its ELN (optionally with an LLM through LLM Hub), converts the raw files to\nNeXus with pynxtools-spm and builds the results, NOMAD project zips and logs for the\nzenodo_harvest Action of nomad-eosc-galaxy-actions.\n",
+    "annotation": "This workflow downloads the files of a work list from Zenodo, reads each raw SPM file's header, finds its\ntechnique, builds its ELN (optionally with an LLM through LLM Hub), converts the raw files to\nNeXus with pynxtools-spm and builds the results, NOMAD project zips and logs for the\nzenodo_harvest Action of nomad-eosc-galaxy-actions.\n",
     "tags": [],
     "license": "MIT",
     "uuid": "78f61aa5-5113-4957-bc7f-f551cc9aded6",
@@ -10,7 +10,14 @@
         {
             "name": "Rubel Mozumder",
             "url": "https://github.com/RubelMozumder",
-            "class": "Person"
+            "class": "Person",
+            "identifier": "https://orcid.org/0009-0007-5926-6646"
+        },
+        {
+            "name": "Lukas Pielsticker",
+            "url": "https://github.com/lukaspie",
+            "class": "Person",
+            "identifier": "https://orcid.org/0000-0001-9361-8333"
         },
         {
             "name": "FAIRmat",
@@ -158,9 +165,9 @@
             "type": "tool",
             "label": "download",
             "annotation": "Download and safely unzip the work list's files; write the manifest.",
-            "tool_state": "{\"__page__\": 0, \"pipeline_version\": \"pynxtools_spm_converter 0.5.2+galaxy0\"}",
-            "tool_id": "zenodo_nomad_download",
-            "tool_version": "0.3.1",
+            "tool_state": "{\"__page__\": 0, \"pipeline_version\": \"pynxtools_spm_converter 0.5.3+galaxy0\"}",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/zenodo_nomad_download/zenodo_nomad_download/0.3.2",
+            "tool_version": "0.3.2",
             "position": {
                 "top": 60,
                 "left": 60
@@ -187,7 +194,14 @@
                     "output_name": "manifest"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/zenodo_nomad_download/zenodo_nomad_download/0.3.2",
+            "tool_shed_repository": {
+                "changeset_revision": "12b880f60dc5",
+                "name": "zenodo_nomad_download",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "7": {
             "id": 7,
@@ -196,8 +210,8 @@
             "label": "eln_files",
             "annotation": "The ELN rules and instructions of pynxtools-spm, or the given overrides; once per run.",
             "tool_state": "{\"__page__\": 0}",
-            "tool_id": "pynxtools_spm_eln_files",
-            "tool_version": "0.5.2+galaxy0",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/pynxtools_spm_eln_files/pynxtools_spm_eln_files/0.5.3+galaxy0",
+            "tool_version": "0.5.3+galaxy0",
             "position": {
                 "top": 70,
                 "left": 70
@@ -228,7 +242,14 @@
                     "output_name": "instructions"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/pynxtools_spm_eln_files/pynxtools_spm_eln_files/0.5.3+galaxy0",
+            "tool_shed_repository": {
+                "changeset_revision": "a88394863e4c",
+                "name": "pynxtools_spm_eln_files",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "8": {
             "id": 8,
@@ -237,8 +258,8 @@
             "label": "header",
             "annotation": "Read each raw file's header (metadata) as JSON with gwyddionpy.",
             "tool_state": "{\"__page__\": 0}",
-            "tool_id": "spm_raw_header",
-            "tool_version": "0.5.2+galaxy0",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/spm_raw_header/spm_raw_header/0.5.3+galaxy0",
+            "tool_version": "0.5.3+galaxy0",
             "position": {
                 "top": 80,
                 "left": 80
@@ -259,7 +280,14 @@
                     "output_name": "header"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/spm_raw_header/spm_raw_header/0.5.3+galaxy0",
+            "tool_shed_repository": {
+                "changeset_revision": "b0e5bfb381ae",
+                "name": "spm_raw_header",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "9": {
             "id": 9,
@@ -300,7 +328,7 @@
             "label": "detect_input",
             "annotation": "Write the input of the detection job per raw file (Detection instructions, header, record and context texts).",
             "tool_state": "{\"__page__\": 0, \"stage_cond\": {\"stage\": \"detect\"}}",
-            "tool_id": "nexus_llm_input",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_llm_input/nexus_llm_input/0.5.0",
             "tool_version": "0.5.0",
             "position": {
                 "top": 100,
@@ -335,7 +363,14 @@
             "inputs": [],
             "outputs": [],
             "workflow_outputs": [],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_llm_input/nexus_llm_input/0.5.0",
+            "tool_shed_repository": {
+                "changeset_revision": "103860873992",
+                "name": "nexus_llm_input",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "11": {
             "id": 11,
@@ -345,7 +380,7 @@
             "annotation": "Ask the LLM for each raw file's technique and scan mode, with quotes. Skipped unless \"use llm\".",
             "when": "$(inputs.should_run)",
             "tool_state": "{\"__page__\": 0, \"model_condition\": {\"model_type\": \"multimodal\", \"image_context\": null, \"prompt\": \"Follow the instructions in the file eln_instructions.txt exactly. Use only the other context files as sources. Answer with the two YAML blocks only.\"}, \"advanced\": {\"temperature\": 0.0}}",
-            "tool_id": "llm_hub",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/llm_hub/llm_hub/2.53.0+galaxy1",
             "tool_version": "2.53.0+galaxy1",
             "position": {
                 "top": 110,
@@ -379,7 +414,14 @@
                     "output_name": "output"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/llm_hub/llm_hub/2.53.0+galaxy1",
+            "tool_shed_repository": {
+                "changeset_revision": "b0773c28f1db",
+                "name": "llm_hub",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "12": {
             "id": 12,
@@ -420,7 +462,7 @@
             "label": "eln",
             "annotation": "Build an ELN per raw file. The technique comes from the detection answer if its quote is found, else from the header markers of the rules, else from the file extension.",
             "tool_state": "{\"__page__\": 0, \"technique\": \"auto\"}",
-            "tool_id": "nexus_eln_builder",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_eln_builder/nexus_eln_builder/0.5.0",
             "tool_version": "0.5.0",
             "position": {
                 "top": 130,
@@ -460,7 +502,14 @@
                     "output_name": "eln_report"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_eln_builder/nexus_eln_builder/0.5.0",
+            "tool_shed_repository": {
+                "changeset_revision": "ba441aa84e0d",
+                "name": "nexus_eln_builder",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "14": {
             "id": 14,
@@ -501,7 +550,7 @@
             "label": "llm_input",
             "annotation": "Write the input of the ELN job per raw file (instructions, base ELN, header, record and context texts).",
             "tool_state": "{\"__page__\": 0, \"stage_cond\": {\"stage\": \"eln\"}}",
-            "tool_id": "nexus_llm_input",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_llm_input/nexus_llm_input/0.5.0",
             "tool_version": "0.5.0",
             "position": {
                 "top": 150,
@@ -542,7 +591,14 @@
             "inputs": [],
             "outputs": [],
             "workflow_outputs": [],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_llm_input/nexus_llm_input/0.5.0",
+            "tool_shed_repository": {
+                "changeset_revision": "103860873992",
+                "name": "nexus_llm_input",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "16": {
             "id": 16,
@@ -552,7 +608,7 @@
             "annotation": "Ask the LLM to fill the empty ELN fields; one job per raw file. Skipped unless \"use llm\".",
             "when": "$(inputs.should_run)",
             "tool_state": "{\"__page__\": 0, \"model_condition\": {\"model_type\": \"multimodal\", \"image_context\": null, \"prompt\": \"Follow the instructions in the file eln_instructions.txt exactly. Use only the other context files as sources. Answer with the two YAML blocks only.\"}, \"advanced\": {\"temperature\": 0.0}}",
-            "tool_id": "llm_hub",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/llm_hub/llm_hub/2.53.0+galaxy1",
             "tool_version": "2.53.0+galaxy1",
             "position": {
                 "top": 160,
@@ -586,7 +642,14 @@
                     "output_name": "output"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/llm_hub/llm_hub/2.53.0+galaxy1",
+            "tool_shed_repository": {
+                "changeset_revision": "b0773c28f1db",
+                "name": "llm_hub",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "17": {
             "id": 17,
@@ -627,7 +690,7 @@
             "label": "merge",
             "annotation": "Keep the LLM values that pass the checks and merge them into the rule ELN.",
             "tool_state": "{\"__page__\": 0}",
-            "tool_id": "nexus_eln_llm_merge",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_eln_llm_merge/nexus_eln_llm_merge/0.5.0",
             "tool_version": "0.5.0",
             "position": {
                 "top": 180,
@@ -683,7 +746,14 @@
                     "output_name": "eln_llm_report"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_eln_llm_merge/nexus_eln_llm_merge/0.5.0",
+            "tool_shed_repository": {
+                "changeset_revision": "70ffecfccd63",
+                "name": "nexus_eln_llm_merge",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "19": {
             "id": 19,
@@ -692,8 +762,8 @@
             "label": "convert",
             "annotation": "Convert each raw file and its ELN to NeXus with pynxtools-spm.",
             "tool_state": "{\"__page__\": 0, \"config\": null, \"nxdl\": \"auto\"}",
-            "tool_id": "pynxtools_spm_converter",
-            "tool_version": "0.5.2+galaxy0",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/pynxtools_spm_converter/pynxtools_spm_converter/0.5.3+galaxy0",
+            "tool_version": "0.5.3+galaxy0",
             "position": {
                 "top": 190,
                 "left": 190
@@ -728,7 +798,14 @@
                     "output_name": "converter_log"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/pynxtools_spm_converter/pynxtools_spm_converter/0.5.3+galaxy0",
+            "tool_shed_repository": {
+                "changeset_revision": "5aeb68997e86",
+                "name": "pynxtools_spm_converter",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         },
         "20": {
             "id": 20,
@@ -867,7 +944,7 @@
             "label": "report",
             "annotation": "Build the results, one NOMAD project zip per record, logs and a summary.",
             "tool_state": "{\"__page__\": 0}",
-            "tool_id": "nexus_report_builder",
+            "tool_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_report_builder/nexus_report_builder/0.2.0",
             "tool_version": "0.2.0",
             "position": {
                 "top": 250,
@@ -943,7 +1020,15 @@
                     "output_name": "summary"
                 }
             ],
-            "post_job_actions": {}
+            "post_job_actions": {},
+            "content_id": "toolshed.g2.bx.psu.edu/repos/bgruening/nexus_report_builder/nexus_report_builder/0.2.0",
+            "tool_shed_repository": {
+                "changeset_revision": "17022c4bf2d4",
+                "name": "nexus_report_builder",
+                "owner": "bgruening",
+                "tool_shed": "toolshed.g2.bx.psu.edu"
+            }
         }
-    }
+    },
+    "release": "0.1"
 }
