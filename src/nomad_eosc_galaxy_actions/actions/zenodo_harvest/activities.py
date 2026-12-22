@@ -423,6 +423,17 @@ def search_zenodo(data: SearchZenodoInput) -> SearchZenodoResult:
     )
 
 
+def work_list_text(content: dict[str, Any]) -> str:
+    """The JSON text of a work list, with every `<` written as `\\u003c`.
+
+    Galaxy rejects an upload whose first lines look like HTML, such as a link in
+    a Zenodo description (`check_html`, see
+    https://github.com/galaxyproject/galaxy/blob/dev/lib/galaxy/util/checkers.py).
+    The JSON value stays the same.
+    """
+    return json.dumps(content, indent=2).replace("<", "\\u003c")
+
+
 def write_work_list(
     run_dir: str | Path,
     content: dict[str, Any],
@@ -441,7 +452,7 @@ def write_work_list(
         json.dumps(skipped_content, indent=2), encoding="utf-8"
     )
     path = run_dir / WORK_LIST_FILE
-    path.write_text(json.dumps(content, indent=2), encoding="utf-8")
+    path.write_text(work_list_text(content), encoding="utf-8")
     return path
 
 
@@ -554,7 +565,7 @@ def prepare_batch(data: PrepareBatchInput) -> PrepareBatchResult:
     batch_dir = run_dir / data.folder
     batch_dir.mkdir(parents=True, exist_ok=True)
     path = batch_dir / WORK_LIST_FILE
-    path.write_text(json.dumps(batch, indent=2), encoding="utf-8")
+    path.write_text(work_list_text(batch), encoding="utf-8")
     return PrepareBatchResult(batch_dir=str(batch_dir), work_list_path=str(path))
 
 

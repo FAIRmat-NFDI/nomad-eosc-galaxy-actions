@@ -61,6 +61,7 @@ from nomad_eosc_galaxy_actions.actions.zenodo_harvest.activities import (
     run_galaxy,
     search_zenodo,
     user_card,
+    work_list_text,
     write_candidates,
     write_report,
     write_run_config,
@@ -648,6 +649,63 @@ def test_build_work_list_saves_nothing_when_nomad_has_nothing_new(
     _plan(tmp_path)
 
     assert len(_writes(topo_in_nomad)) == writes
+
+
+# Work list text: Galaxy rejects an upload whose first lines look like HTML
+# (`check_html` in galaxy/util/checkers.py), so no `<` may reach the file.
+
+# The tags Galaxy's check looks for, in a Zenodo description.
+HTML_DESCRIPTIONS = [
+    '<p>See <a href="https://doi.org/10.1/x">the paper</a>.</p>',
+    '<iframe src="https://example.org/viewer"></iframe>',
+    '<FrameSet cols="50%"></FrameSet>',
+    '<meta charset="utf-8"><p>Pasted</p>',
+    "<script>alert(1)</script>",
+]
+
+
+@pytest.mark.parametrize("description", HTML_DESCRIPTIONS)
+def test_work_list_text_has_no_html(description):
+    content = {"records": [{"title": "a < b", "description_html": description}]}
+
+    text = work_list_text(content)
+
+    assert "<" not in text
+    assert json.loads(text) == content
+
+
+@pytest.mark.parametrize(
+    "content",
+    [{}, {"records": []}, {"records": [{"description_html": ""}]}, {"title": "µm > 1"}],
+)
+def test_work_list_text_without_html_is_plain_json(content):
+    assert work_list_text(content) == json.dumps(content, indent=2)
+
+
+@pytest.mark.usefixtures("actions_fs", "harvest_config_file")
+def test_work_lists_sent_to_galaxy_have_no_html(tmp_path):
+    # The fake Zenodo descriptions are HTML (`<p>`), as on Zenodo.
+    run_list = Path(_plan(tmp_path).work_list_path)
+    assert "<" not in run_list.read_text()
+    content = json.loads(run_list.read_text())
+    record = content["records"][0]
+    record["description_html"] = HTML_DESCRIPTIONS[0]
+    run_list.write_text(json.dumps(content))
+
+    batch = ActivityEnvironment().run(
+        prepare_batch,
+        PrepareBatchInput(
+            run_dir=str(run_list.parent),
+            folder="batch-001",
+            user_id="u1",
+            run_id="run-1-b1",
+            record_ids=[record["record_id"]],
+        ),
+    )
+
+    text = Path(batch.work_list_path).read_text()
+    assert "<" not in text
+    assert json.loads(text)["records"][0]["description_html"] == HTML_DESCRIPTIONS[0]
 
 
 # Galaxy round trip (against the local fake Galaxy server)
