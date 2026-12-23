@@ -67,7 +67,25 @@ To publish projects of earlier runs, use the NOMAD GUI: the Action only publishe
 
 Turn off `use_llm`. The ELN then has only the values the rules find; the technique comes from the raw file header or the extension. Do this on a Galaxy server without LLM Hub models, for example a local test Galaxy. Otherwise each file's LLM step fails and the file gets the rule ELN anyway (`llm_failed`).
 
-To try another model, set `llm_model` to a multimodal model of your Galaxy server's LLM Hub, for example `gemma-4-31b-llmlb-freiburg` on usegalaxy.eu.
+## Change the LLM model
+
+Two models of LLM Hub on usegalaxy.eu are tested with this workflow:
+
+| Model (`llm_model`) | Model type in the workflow |
+|---|---|
+| `mistral-medium-3.5-e-infra.cz` | **Multimodal models** |
+| `gpt-oss-120b-e-infra.cz` | **Text models** |
+
+LLM Hub lists each model under one model type only. The two `llm_hub` steps of the workflow, `detect` and `llm`, must use the type of the model that the Action sends. Otherwise Galaxy refuses the model with "invalid option" and the LLM steps fail. The workflow that ships with this plugin uses **Multimodal models**.
+
+To change the model:
+
+1. In Galaxy, open the workflow of `galaxy_workflow_id` in the workflow editor.
+2. Click the step `detect`. Under **Choose the model**, select the model type from the table.
+3. Do the same for the step `llm`.
+4. Optional: click the input `llm model` and set its default to the new model.
+5. Save the workflow. Its ID stays the same, so the Action config needs no change.
+6. Set `llm_model` in the form, or in the harvest config, to the new model.
 
 ## Use another Galaxy or Zenodo server
 

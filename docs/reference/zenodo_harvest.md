@@ -31,7 +31,7 @@ NOMAD builds the Action's form from the input model `ZenodoHarvestWorkflowInput`
 | `max_runs` | 1 | With `repeat_every_days`: the number of runs, the first one included. With 1, the Action runs once. If this is empty, the runs go on until the Action is stopped. Example: 4 → this run and 3 repeats. |
 | `allow_duplicate_files` | off | Also convert raw files that are already in another of your NOMAD projects (see [Explanation > Zenodo harvest > Duplicate files](../explanation/zenodo_harvest.md#duplicate-files)). |
 | `use_llm` | on | An LLM ([LLM Hub](https://galaxyproject.org/news/2025-10-10-llm-hub/){:target="_blank" rel="noopener"} on Galaxy) detects the technique and fills the ELN fields the rules leave empty, for example sample and instrument. Only values quoted from the dataset are kept. |
-| `llm_model` | config | LLM Hub **multimodal** model, for example `mistral-medium-3.5-e-infra.cz` or `gemma-4-31b-llmlb-freiburg` on usegalaxy.eu. If your Galaxy server does not have it, LLM Hub uses one of its multimodal models. |
+| `llm_model` | config | LLM Hub model. Tested on usegalaxy.eu: `mistral-medium-3.5-e-infra.cz` (multimodal) and `gpt-oss-120b-e-infra.cz` (text). The workflow's model type must match; see [How-to guides > Run a Zenodo harvest > Change the LLM model](../how_to/run_zenodo_harvest.md#change-the-llm-model). |
 | `galaxy_api_key` | empty | Your Galaxy API key (Galaxy: **User** > **Preferences** > **Manage API Key**). If this is empty, the worker's `GALAXY_API_KEY` is used. |
 | `zenodo_token` | empty | Optional Zenodo token for larger search pages (100 instead of 25 records). If this is empty, the worker's `ZENODO_TOKEN` is used, if set. |
 
@@ -94,7 +94,7 @@ The Action sends and reads these by label. Keep the labels when you edit the wor
 |---|---|---|
 | `work list` | input | `work_list.json` of the batch |
 | `use llm` | input | `true` or `false` (default `true`) |
-| `llm model` | input | LLM Hub multimodal model |
+| `llm model` | input | LLM Hub model; its type must match the `detect` and `llm` steps |
 | `prefetched files` | optional input | Files already in Galaxy; element identifier = Zenodo file name. Not sent by the Action. |
 | `eln rules`, `eln instructions` | optional inputs | Replace `pynxtools-spm`'s `eln_rules.yaml` and `eln_instructions.md`. Not sent by the Action. |
 | `manifest` | output, read by the Action | Every archive and file, with its role and what happened to it |

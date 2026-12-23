@@ -227,7 +227,7 @@ The tool stops if a section is missing, or if it misses a technique, field or al
 
 ### 4b. `llm_hub` tool, detection job
 
-Sends the text files and a fixed prompt to the model in `llm model` (a *multimodal* model of the Galaxy server, that is, one that reads text and images, for example `mistral-medium-3.5-e-infra.cz` on usegalaxy.eu), at temperature 0. LLM Hub sends one chat request to the server's LLM service. The answer is a Markdown file with two YAML blocks: the values, and the evidence for each value.
+Sends the text files and a fixed prompt to the model in `llm model`, at temperature 0. The step's model type must match the model: **Multimodal models** for `mistral-medium-3.5-e-infra.cz`, **Text models** for `gpt-oss-120b-e-infra.cz` (see [How-to guides > Run a Zenodo harvest > Change the LLM model](../how_to/run_zenodo_harvest.md#change-the-llm-model)). LLM Hub sends one chat request to the server's LLM service. The answer is a Markdown file with two YAML blocks: the values, and the evidence for each value.
 
 ````markdown
 ```yaml
